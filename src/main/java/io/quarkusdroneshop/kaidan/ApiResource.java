@@ -417,10 +417,10 @@ public class ApiResource {
     }
 
     public record ReportSummary(String id, String scenarioName, String startedAt, boolean passed,
-            int comfortableUsers, String title) {
+            int comfortableUsers, String title, String baseUrl) {
         static ReportSummary of(Model.Report r) {
             return new ReportSummary(r.id(), r.scenarioName(), r.startedAt(), r.passed(), r.comfortableUsers(),
-                    r.title());
+                    r.title(), r.baseUrl());
         }
     }
 

@@ -1140,12 +1140,12 @@ async function report(id) {
   await show('');
 }
 
-const routes = {domains, scenarios, preview, edit, pods, test, running, report, reports, compare, settings, schedules};
+const routes = {dashboard, domains, scenarios, preview, edit, pods, test, running, report, reports, compare, settings, schedules};
 const route = guard(async () => {
   clearInterval(timer);
   const [name, id] = location.hash.slice(1).split('/');
   document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + name));
-  await (routes[name] || scenarios)(id);
+  await (routes[name] || dashboard)(id);
 });
 window.onhashchange = route;
 route();
@@ -1156,3 +1156,5 @@ api('/me').then(me => {
   $('logout').hidden = false;
   $('logout').title = me.user;
 }).catch(() => {});
+
+bellStart();
