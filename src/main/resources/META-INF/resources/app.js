@@ -560,11 +560,11 @@ async function pods() {
     [esc(t.name), roles[t.role], `${esc(t.cluster)} / ${esc(t.namespace)}`, esc(t.kind), `<a href="#" data-del="${t.id}">削除</a>`]))
     : '<p class="muted">まだありません。</p>'}</section>
   <section><h2>ディスクの監視（Prometheus）</h2>
-    <p class="muted">PVC の使用率と、Pod のディスク読み書き量を読みます。OpenShift では thanos-querier の URL を指定します。URL のホストは「ドメイン登録」が必要です。</p>
-    <div class="grid"><div><label for="dnm">表示名</label><input id="dnm"></div><div><label for="durl">Prometheus の URL</label><input id="durl" placeholder="http://localhost:8088"></div>
-      <div><label for="dns">プロジェクト</label><input id="dns"></div><div><label for="dpvc">PVC名の一部（空欄は全部）</label><input id="dpvc"></div>
-      <div><label for="dmax">使用率の上限（%、空欄は判定しない）</label><input id="dmax" type="number" min="1" max="100"></div>
-      <div><label for="dauth">認証ヘッダー（\${secret.名前} で指定）</label><input id="dauth" placeholder="Bearer \${secret.prometheus}"></div></div>
+    <p class="muted">PVC の使用率と、Pod のディスク読み書き量を読みます。OpenShift では thanos-querier の URL を指定します。URL のホストは「ドメイン登録」が必要です。認証ヘッダーの秘密の値は <code>\${secret.名前}</code> で指定します。</p>
+    <div class="grid cols3"><div><label for="dnm">表示名</label><input id="dnm"></div><div><label for="durl">Prometheus の URL</label><input id="durl" placeholder="http://localhost:8088"></div>
+      <div><label for="dns">プロジェクト</label><input id="dns"></div><div><label for="dpvc">PVC名の一部</label><input id="dpvc" placeholder="空欄は全部"></div>
+      <div><label for="dmax">使用率の上限（%）</label><input id="dmax" type="number" min="1" max="100" placeholder="空欄は判定しない"></div>
+      <div><label for="dauth">認証ヘッダー</label><input id="dauth" placeholder="Bearer \${secret.prometheus}"></div></div>
     <div class="actions"><button type="button" id="dcheck">接続を確認</button><button type="button" class="primary" id="dadd">登録する</button><span id="dfound" class="muted" role="status"></span></div>
     ${disks.length ? table(['表示名', 'URL', 'プロジェクト / PVC', '上限', '操作'], disks.map(d => [esc(d.name), esc(d.url), `${esc(d.namespace)} / ${esc(d.claim || '全部')}`,
       d.maxUsedPercent == null ? '—' : d.maxUsedPercent + '%', `<a href="#" data-disk="${d.id}">削除</a>`])) : ''}</section>`;
