@@ -169,3 +169,9 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .usage>section{margin:0}
 /* 縦に長いタブだけスクロールバーが出て、中身が左右にずれないようにする */
 html{scrollbar-gutter:stable}
+.langs{display:inline-flex;align-self:center;border:2px solid #16212c;outline:1px solid #8a98a8;border-radius:999px;overflow:hidden;background:#e9edf2}
+.langs button{margin:0;border:0;border-radius:999px;padding:4px 14px;font-size:13px;font-weight:700;line-height:1.4;min-height:0;background:transparent;color:#667085;cursor:pointer}
+.langs button[aria-pressed="true"]{background:#2f6fb0;color:#fff}
+/* 英語はメニューが長いので詰める */
+html[lang="en"] header{column-gap:12px}html[lang="en"] header nav a{padding-left:4px;padding-right:4px;font-size:14px}html[lang="en"] header nav a.gear{padding-left:5px;padding-right:5px}
+.langs{margin-right:4px}

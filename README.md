@@ -303,3 +303,9 @@ oc apply -f deploy/external-monitor.yaml
 
 人数方式のため、対象が遅くなると送る件数も減ります。応答時間が悪化した領域の数値は、実際より良く出ることがあります。
 ブラウザの JavaScript 実行や描画の時間は測りません。
+
+## 表示言語
+
+ヘッダの JA / EN で切り替えます。選んだ言語はブラウザに保存します。
+英語の文言は `src/main/resources/META-INF/resources/i18n-en.js` の「日本語 → 英語」の対応です。画面の文言を足したら、ここにも足します。
+書き出すファイル（HTML / CSV / JUnit）と AI 評価の文章は日本語のままです。
