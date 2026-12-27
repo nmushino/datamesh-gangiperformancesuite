@@ -395,6 +395,10 @@ async function edit(id) {
   const s = (await api('/scenarios')).find(x => x.id === id);
   if (!s) { location.hash = 'scenarios'; return; }
   const candidates = await api(`/scenarios/${id}/candidates`);
+  // 画面で入力した値。引き継ぎの候補に出るものと、差し込み済みのものは除く
+  const typed = inputFields(s.steps, [...(s.csv.split('\n')[0] || '').split(',').map(n => n.trim().replace(/^"|"$/g, '')),
+    ...s.steps.flatMap(st => (st.extracts || []).map(e => e.name)), ...candidates.map(c => c.name)])
+    .filter(f => !candidates.some(c => c.raw === f.value || c.value === f.value));
   const headerText = h => Object.entries(h || {}).map(([k, v]) => k + ': ' + v).join('\n');
   const extractText = list => (list || []).map(e => `${e.name} ${e.type} ${e.expr}`).join('\n');
   const field = (label, cls, value) => `<div><label>${label}<input class="${cls}" value="${esc(value)}"></label></div>`;
@@ -427,12 +431,12 @@ async function edit(id) {
     <div class="goals">シンキング時間を反映する：最小<input id="thinkMin" type="number" min="0" step="0.1" value="1">秒
       最大<input id="thinkMax" type="number" min="0" step="0.1" value="3">秒 <button type="button" id="setThink">反映</button>
       <span id="thinkNote" class="muted" role="status"></span></div></section>
-  ${candidates.length ? `<section><h2>入力値を反映</h2>
-    <p class="muted">記録した値のうち、毎回変わりそうなものです。「反映」を押すと、取り出す設定と差し込みを書き加えます。確認してから保存してください。</p>
+  ${candidates.length || typed.length ? `<section><h2>入力値を反映</h2>
+    <p class="muted">記録した値のうち、毎回変わりそうなものと、画面で入力したものです。「反映」を押すと、前の応答から取り出す値は取り出す設定と差し込みを、入力した値は CSV の列と差し込みを書き加えます。確認してから保存してください。</p>
     <div id="cands"></div><div class="actions"><button type="button" id="applyAll">反映</button></div></section>` : ''}
   <section><h2>テストデータ（CSV、1行目が項目名）</h2><textarea id="csv" rows="4" aria-label="CSV">${esc(s.csv)}</textarea>
     <div class="muted">仮想ユーザーごとに別の行を割り当てます。</div>
-    <div class="actions"><button type="button" id="mkCsv">入力した値から CSV のひな形を作る</button><button type="button" id="mkList">リストの選択肢から CSV を作る</button></div><div id="fields"></div><div id="choices"></div>
+    <div class="actions"><button type="button" id="mkCsv">CSV のひな形を作る</button></div><div id="fields"></div>
     <div class="actions"><button class="primary" id="save">保存</button><button id="try">保存して1人で試す</button><button id="toPreview">保存してプレビュー</button></div>
     <div id="trial"></div></section>`;
   const bind = () => view.querySelectorAll('.remove').forEach(b => b.onclick = () => b.closest('details').remove());
@@ -479,50 +483,54 @@ async function edit(id) {
     await api('/scenarios/' + id, {method: 'PUT', body: collect()});
     location.hash = 'preview/' + id;
   });
-  $('mkList').onclick = guard(async () => {
-    const list = await api(`/scenarios/${id}/choices`);
-    if (!list.length) {
-      $('choices').innerHTML = '<p class="muted">画面にリストボックスが見つかりません（JavaScript で後から作られるリストは読めません）。</p>';
-      return;
-    }
-    $('choices').innerHTML = list.map((f, i) => `<fieldset class="choice"><legend>${esc(f.name)}</legend>
-        ${f.options.map((o, n) => `<label class="check"><input type="checkbox" data-field="${i}" value="${n}" checked>${esc(o.label)} <span class="muted">${esc(o.value)}</span></label>`).join('')}</fieldset>`).join('')
-      + '<p class="muted">選んだ値を、CSV の行に順に入れます。送信内容の同じ名前は ${列名} に置き換えます。</p><div class="actions"><button type="button" id="useList">選んだ値を CSV に入れる</button></div>';
-    $('useList').onclick = guard(async () => {
-      const chosen = list.map((f, i) => ({name: f.name, column: f.name.replace(/[^A-Za-z0-9_.-]/g, '_'),
-        values: [...view.querySelectorAll(`[data-field="${i}"]:checked`)].map(c => f.options[Number(c.value)].value)}))
-        .filter(f => f.values.length);
-      if (!chosen.length) throw new Error('値を選んでください');
-      chosen.forEach(f => {
-        $('csv').value = fillColumn($('csv').value, f.column, f.values);
-        [...$('steps').children].forEach(d => {
-          const body = d.querySelector('.sBody');
-          body.value = bindField(body.value, f.name, f.column);
-        });
-      });
-      $('choices').innerHTML = `<p class="muted">${chosen.map(f => esc(f.column)).join('、')} の列を作りました。内容を確認して「保存」を押してください。</p>`;
-    });
-  });
+  // 入力した値と、画面のリストの選択肢を1つの表にする。同じ名前の項目は1行にまとめる
   $('mkCsv').onclick = guard(async () => {
     const current = collect();
-    const taken = [...($('csv').value.split('\n')[0] || '').split(','), ...current.steps.flatMap(st => st.extracts.map(e => e.name))].map(n => n.trim().replace(/^"|"$/g, ''));
+    const extracted = current.steps.flatMap(st => st.extracts.map(e => e.name));
+    const taken = [...($('csv').value.split('\n')[0] || '').split(','), ...extracted].map(n => n.trim().replace(/^"|"$/g, ''));
     const fields = inputFields(current.steps, taken);
-    if (!fields.length) { $('fields').innerHTML = '<p class="muted">列にできる入力値が見つかりません。</p>'; return; }
+    let lists = [], failed = '';
+    $('fields').innerHTML = '<p class="muted">画面の選択肢を読んでいます…</p>';
+    try { lists = await api(`/scenarios/${id}/choices`); } catch (e) { failed = e.message; }
+    const rows = lists.map(list => {
+      const same = fields.filter(f => f.key === list.name);
+      return {key: list.name, column: same[0]?.name || list.name.replace(/[^A-Za-z0-9_.-]/g, '_'), fields: same, options: list.options};
+    }).concat(fields.filter(f => !lists.some(l => l.name === f.key))
+      .map(f => ({key: f.key, column: f.name, fields: [f], options: null})));
+    const warning = failed ? `<p class="ng">画面の選択肢は読めませんでした：${esc(failed)}</p>` : '';
+    if (!rows.length) { $('fields').innerHTML = warning + '<p class="muted">列にできる入力値が見つかりません。</p>'; return; }
     const carried = f => candidates.some(c => c.raw === f.value || c.value === f.value);
-    $('fields').innerHTML = table(['使う', '列名', '記録した値', '送るステップ'], fields.map((f, i) => [
-      `<input type="checkbox" data-col="${i}" aria-label="${esc(f.name)} を使う" ${f.sensitive || carried(f) ? '' : 'checked'}>`,
-      esc(f.name), esc(f.value.slice(0, 60)) + (carried(f) ? '<div class="muted">「入力値を反映」の候補です</div>' : f.sensitive ? '<div class="muted">秘密の値かもしれません</div>' : ''),
-      f.steps.map(n => esc(current.steps[n].name)).join('<br>')]))
-      + '<p class="muted">選んだ値は ${列名} に置き換わります。CSV の行を増やすと、仮想ユーザーごとに違う値を送れます。</p><div class="actions"><button type="button" id="useCsv">選んだ値で作る</button></div>';
+    const note = text => `<div class="muted">${text}</div>`;
+    $('fields').innerHTML = warning + table(['使う', '列名', '入れる値', '送るステップ'], rows.map((r, i) => {
+      const sensitive = r.fields.some(f => f.sensitive), filled = extracted.includes(r.column);
+      const off = sensitive || filled || (!r.options && r.fields.some(carried));
+      return [
+        `<input type="checkbox" data-col="${i}" aria-label="${esc(r.column)} を使う" ${off ? '' : 'checked'}>`,
+        esc(r.column),
+        (r.options ? r.options.map((o, n) => `<label class="check"><input type="checkbox" data-option="${i}" value="${n}" checked>${esc(o.label)} <span class="muted">${esc(o.value)}</span></label>`).join('') + note('リストの選択肢')
+          : esc(r.fields[0].value.slice(0, 60)))
+          + (filled ? note('前の応答から取り出しています') : sensitive ? note('秘密の値かもしれません') : !r.options && r.fields.some(carried) ? note('「入力値を反映」の候補です') : ''),
+        [...new Set(r.fields.flatMap(f => f.steps))].map(n => esc(current.steps[n].name)).join('<br>') || '—'];
+    })) + '<p class="muted">選んだ値は ${列名} に置き換わります。CSV の行を増やすと、仮想ユーザーごとに違う値を送れます。</p><div class="actions"><button type="button" id="useCsv">選んだ値で作る</button></div>';
     $('useCsv').onclick = guard(async () => {
-      const chosen = fields.filter((f, i) => view.querySelector(`[data-col="${i}"]`).checked);
+      const chosen = rows.map((r, i) => ({...r, used: view.querySelector(`[data-col="${i}"]`).checked,
+        values: [...view.querySelectorAll(`[data-option="${i}"]:checked`)].map(c => r.options[Number(c.value)].value)}))
+        .filter(r => r.used);
       if (!chosen.length) throw new Error('列にする値を選んでください');
+      const empty = chosen.find(r => r.options && !r.values.length);
+      if (empty) throw new Error(`${empty.column} の選択肢を選んでください`);
+      const typed = chosen.filter(r => !r.options).flatMap(r => r.fields);
+      const replaced = typed.concat(chosen.filter(r => r.options).flatMap(r => r.fields.map(f => ({...f, name: r.column}))));
       [...$('steps').children].forEach((d, i) => {
-        const next = useColumns(collect().steps[i], chosen);
+        const next = useColumns(collect().steps[i], replaced);
         d.querySelector('.sPath').value = next.path;
-        d.querySelector('.sBody').value = next.body || '';
+        let body = next.body || '';
+        chosen.filter(r => r.options).forEach(r => body = bindField(body, r.key, r.column));
+        d.querySelector('.sBody').value = body;
       });
-      $('csv').value = addColumns($('csv').value, chosen);
+      // 手入力の値を先に入れると、選択肢で増えた行にも同じ値が繰り返して入る
+      if (typed.length) $('csv').value = addColumns($('csv').value, typed);
+      chosen.filter(r => r.options).forEach(r => $('csv').value = fillColumn($('csv').value, r.column, r.values));
       $('fields').innerHTML = `<p class="muted">${chosen.length}列を作りました。内容を確認して「保存」を押してください。</p>`;
     });
   });
@@ -547,13 +555,37 @@ async function edit(id) {
     }
     applied.add(i);
   };
+  // 入力した値は、CSV の列にして ${列名} に置き換える
+  const columns = new Set();
+  const useTyped = i => {
+    const f = typed[i];
+    let count = 0;
+    [...$('steps').children].forEach((d, n) => {
+      const step = collect().steps[n], next = useColumns(step, [f]);
+      if (next.path === step.path && (next.body || '') === (step.body || '')) return;
+      d.querySelector('.sPath').value = next.path;
+      d.querySelector('.sBody').value = next.body || '';
+      count++;
+    });
+    if (!count) throw new Error('差し込む場所が見つかりません（すでに書き換えた可能性があります）');
+    $('csv').value = addColumns($('csv').value, [f]);
+    columns.add(i);
+  };
   const showCandidates = () => {
-    if (!candidates.length) return;
+    if (!candidates.length && !typed.length) return;
     const short = v => v.length > 40 ? v.slice(0, 40) + '…' : v;
     $('cands').innerHTML = table(['値', '送るステップ', '取り出し元', '操作'], candidates.map((c, i) => [
       `<code>${esc(short(c.value))}</code>`, c.step + 1,
       c.source < 0 ? '毎回新しく作る（${uuid}）' : `ステップ${c.source + 1} の応答（${esc(c.type)}）`,
-      applied.has(i) ? '✓ 反映済み' : `<a href="#" data-apply="${i}">反映</a>`]));
+      applied.has(i) ? '✓ 反映済み' : `<a href="#" data-apply="${i}">反映</a>`])
+      .concat(typed.map((f, i) => [`<code>${esc(short(f.value))}</code>`, f.steps.map(n => n + 1).join('、'),
+        `画面で入力（CSV の列 ${esc(f.name)}）${f.sensitive ? '<div class="muted">秘密の値かもしれません</div>' : ''}`,
+        columns.has(i) ? '✓ 反映済み' : `<a href="#" data-typed="${i}">反映</a>`])));
+    $('cands').querySelectorAll('[data-typed]').forEach(a => a.onclick = guard(async e => {
+      e.preventDefault();
+      useTyped(Number(a.dataset.typed));
+      showCandidates();
+    }));
     $('cands').querySelectorAll('[data-apply]').forEach(a => a.onclick = guard(async e => {
       e.preventDefault();
       apply(Number(a.dataset.apply));
@@ -567,6 +599,8 @@ async function edit(id) {
   showCandidates();
   if ($('applyAll')) $('applyAll').onclick = guard(async () => {
     candidates.forEach((c, i) => { if (!applied.has(i)) apply(i); });
+    // 秘密かもしれない値は、まとめては CSV に書き出さない
+    typed.forEach((f, i) => { if (!columns.has(i) && !f.sensitive) useTyped(i); });
     showCandidates();
   });
   const save = () => api('/scenarios/' + id, {method: 'PUT', body: collect()});

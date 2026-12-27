@@ -96,7 +96,6 @@ details.data{border:0;padding:0;margin:0}.rows .scroll{overflow:visible}
 .stepRow.arrivalSchema,.stepRow.lagRow{grid-template-columns:2fr 1fr}.stepRow.lagRow{grid-template-columns:2fr 1fr 1fr;margin-bottom:12px}
 pre{white-space:pre-wrap;background:#f1f3f5;border-radius:6px;padding:10px 12px;font-size:13px}
 @media(max-width:860px){.stepRow.arrivalSchema,.stepRow.lagRow{grid-template-columns:1fr}}
-fieldset.choice{border:1px solid #e1e6ea;border-radius:6px;margin:10px 0;padding:6px 14px;max-height:220px;overflow-y:auto}fieldset.choice legend{font-weight:600}
 .rowName{display:flex;gap:8px;align-items:center}.rowName input{flex:1;min-width:200px;margin:0}.rowName button{white-space:nowrap}
 tr.openRow{cursor:pointer}tr.openRow:hover td{background:#eef3fc}
 .aiText{white-space:pre-wrap}.aiInput{max-height:320px;overflow:auto;white-space:pre-wrap}#ai h3{margin:16px 0 8px}
