@@ -44,6 +44,8 @@ async function start({url, allowedHosts, steps}) {
       if (request.isNavigationRequest() && !allowed(new URL(request.url()).hostname, hosts)) return route.abort();
       return route.continue();
     });
+    // 記録中の確認ダイアログは、画面に出したままにして利用者が選ぶ（指定が無いと自動で「キャンセル」になる）
+    if (!steps) s.context.on('dialog', () => {});
     const page = await s.context.newPage();
     if (steps) replay(page, steps, s.progress, s.results).catch(() => { s.progress.done = true; });
     else page.goto(url).catch(() => {});

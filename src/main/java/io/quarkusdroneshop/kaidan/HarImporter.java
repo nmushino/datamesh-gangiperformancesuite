@@ -21,6 +21,13 @@ public final class HarImporter {
             "(?i).*\\.(css|js|mjs|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|mp4|webm)$");
     private static final Pattern CSRF = Pattern.compile("(?i).*(csrf|xsrf|^_token$|authenticity_token).*");
     private static final Pattern SECRET = Pattern.compile("(?i).*(passw|passwd|secret|token|api[_-]?key).*");
+    /** ブラウザが自分で付けるヘッダー。これ以外（独自のヘッダー）はシナリオに残す。 */
+    private static final Pattern BROWSER_HEADER = Pattern.compile("(:.*|sec-.*|if-.*|proxy-.*|accept-encoding"
+            + "|accept-language|cache-control|connection|content-length|cookie|dnt|expect|host|keep-alive|origin"
+            + "|pragma|priority|purpose|referer|te|trailer|transfer-encoding|upgrade|upgrade-insecure-requests"
+            + "|user-agent|via)");
+    private static final Pattern INPUT_TAG = Pattern.compile("(?i)<input\\b[^>]*>");
+    private static final Pattern HEADING = Pattern.compile("(?i)<h1\\b[^>]*>([^<&]{2,80})</h1>");
     private static final Pattern JSON_FIELD = Pattern.compile("\"([^\"\\\\]+)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
 
     public record Imported(String baseUrl, List<Model.Step> steps, int skipped, List<String> warnings,
@@ -42,20 +49,33 @@ public final class HarImporter {
         String origin = null;
         int skipped = 0;
         long previousEnd = 0;
+        String basic = null;
         for (var entry : entries) {
             var request = entry.path("request");
             var response = entry.path("response");
             var uri = uri(request.path("url").asString(""));
             var method = request.path("method").asText("GET");
             var mime = response.path("content").path("mimeType").asText("").toLowerCase(Locale.ROOT);
+            if (request.path("url").asString("").matches("(?i)wss?://.*") || response.path("status").asInt(0) == 101) {
+                warnings.add("WebSocket の通信は取り込めません。シナリオには含まれません");
+                skipped++;
+                continue;
+            }
             if (uri == null || method.equals("OPTIONS") || (skipStatic && isStatic(uri, mime))) {
                 skipped++;
                 continue;
             }
             var thisOrigin = uri.getScheme() + "://" + uri.getRawAuthority();
+            // ベーシック認証の問い合わせ（401）は再生しない。ブラウザが送った認証は記録に残らないため、後で足す
+            if (response.path("status").asInt(0) == 401 && asksBasic(response)) {
+                basic = thisOrigin;
+                skipped++;
+                continue;
+            }
             if (origin == null) {
                 origin = thisOrigin;
             } else if (!origin.equals(thisOrigin)) {
+                warnings.add("別のホストへの通信は含まれません: " + thisOrigin);
                 skipped++;
                 continue;
             }
@@ -65,12 +85,15 @@ public final class HarImporter {
             for (var h : request.path("headers")) {
                 var name = h.path("name").asString("");
                 var lower = name.toLowerCase(Locale.ROOT);
-                if (lower.equals("content-type") || lower.equals("accept") || lower.equals("x-requested-with")
-                        || lower.equals("authorization") || CSRF.matcher(lower).matches()) {
+                if (!lower.isEmpty() && !BROWSER_HEADER.matcher(lower).matches()) {
                     headers.put(name, h.path("value").asString(""));
                 }
             }
             var body = request.path("postData").path("text").asString(null);
+            if ((body == null || body.isEmpty()) && headers.entrySet().stream().anyMatch(h ->
+                    h.getKey().equalsIgnoreCase("content-type") && h.getValue().startsWith("multipart/"))) {
+                warnings.add(method + " " + uri.getPath() + ": ファイルのアップロードは、送る中身を記録できません。空で送ります");
+            }
             long started = millis(entry.path("startedDateTime").asString(""));
             long gap = previousEnd == 0 || started == 0 ? 1000 : Math.min(10_000, Math.max(0, started - previousEnd));
             previousEnd = started == 0 ? 0 : started + (long) entry.path("time").asDouble(0);
@@ -82,7 +105,8 @@ public final class HarImporter {
             }
             int status = response.path("status").asInt(0);
             steps.add(new Model.Step((steps.size() + 1) + " " + method + " " + uri.getPath(), method, path, headers,
-                    body, status <= 0 || status == 304 ? "200" : String.valueOf(status), "", new ArrayList<>(),
+                    body, status <= 0 || status == 304 ? "200" : String.valueOf(status),
+                    heading(status, mime, content(response.path("content"))), new ArrayList<>(),
                     500, 1500));
             responses.add(content(response.path("content")));
             String location = null;
@@ -97,10 +121,24 @@ public final class HarImporter {
             throw new IllegalArgumentException("取り込める通信がありません（画像などを除くと0件です）");
         }
         if (detectCsrf) {
+            linkTokens(steps, responses);
             linkCsrf(steps, responses, warnings);
+            linkHidden(steps, responses);
         }
         if (mask) {
             steps.replaceAll(s -> mask(s, warnings));
+        }
+        if (basic != null && basic.equals(origin) && steps.stream().noneMatch(s -> s.headers().keySet().stream()
+                .anyMatch(k -> k.equalsIgnoreCase("authorization")))) {
+            steps.replaceAll(s -> {
+                var headers = new LinkedHashMap<>(s.headers());
+                headers.put("Authorization", "${secret.authorization}");
+                return with(s, headers, s.body(), s.path());
+            });
+            warnings.add("ベーシック認証があります。環境変数 KAIDAN_SECRET_AUTHORIZATION に「Basic 」と「ユーザー名:パスワード」の Base64 を続けた値を設定してください");
+        }
+        if (steps.stream().anyMatch(s -> !s.expectText().isEmpty())) {
+            warnings.add("画面の見出しを「応答に含む文字」に入れました。利用者ごとに変わる見出しは、編集で直してください");
         }
         var seen = new ArrayList<Correlator.Response>();
         for (int i = 0; i < responses.size(); i++) {
@@ -108,6 +146,62 @@ public final class HarImporter {
         }
         return new Imported(origin, steps, skipped, warnings.stream().distinct().toList(),
                 Correlator.find(steps, seen));
+    }
+
+    private static boolean asksBasic(JsonNode response) {
+        for (var h : response.path("headers")) {
+            if (h.path("name").asString("").equalsIgnoreCase("www-authenticate")
+                    && h.path("value").asString("").stripLeading().regionMatches(true, 0, "Basic", 0, 5)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 成功した画面の見出し。200 で返るエラー画面を失敗にするために確かめる。数字を含む見出しは変わりやすいので使わない。 */
+    private static String heading(int status, String mime, String body) {
+        if (status / 100 != 2 || !mime.contains("html")) {
+            return "";
+        }
+        var m = HEADING.matcher(body);
+        if (!m.find()) {
+            return "";
+        }
+        var text = m.group(1).strip();
+        return text.length() < 2 || text.contains("${") || text.chars().anyMatch(Character::isDigit) ? "" : text;
+    }
+
+    /** ログインで受け取ったトークン（前の JSON の応答にある値）を送るヘッダーは、毎回取り直す。 */
+    private static void linkTokens(List<Model.Step> steps, List<String> responses) {
+        for (int i = 1; i < steps.size(); i++) {
+            var headers = new LinkedHashMap<>(steps.get(i).headers());
+            for (var h : steps.get(i).headers().entrySet()) {
+                boolean auth = h.getKey().equalsIgnoreCase("authorization");
+                if (!auth && (!SECRET.matcher(h.getKey()).matches() || CSRF.matcher(h.getKey()).matches())) {
+                    continue;
+                }
+                var value = h.getValue();
+                var prefix = value.regionMatches(true, 0, "Bearer ", 0, 7) ? value.substring(0, 7) : "";
+                var token = value.substring(prefix.length());
+                if (token.length() < 8 || token.contains("${")) {
+                    continue;
+                }
+                for (int j = i - 1; j >= 0; j--) {
+                    var path = Correlator.jsonPath(responses.get(j), token);
+                    if (path == null) {
+                        continue;
+                    }
+                    var name = path.substring(path.lastIndexOf('.') + 1).replaceAll("[^A-Za-z0-9_]", "_");
+                    var extracts = steps.get(j).extracts();
+                    if (extracts.stream().noneMatch(e -> e.name().equals(name))) {
+                        extracts.add(new Model.Extract(name, "json", path));
+                    }
+                    headers.put(h.getKey(), prefix + "${" + name + "}");
+                    break;
+                }
+            }
+            steps.set(i, with(steps.get(i), headers, steps.get(i).body(), steps.get(i).path()));
+        }
     }
 
     private static URI uri(String url) {
@@ -187,6 +281,77 @@ public final class HarImporter {
         }
     }
 
+    /** フォームの hidden の値は、前の画面から毎回取り直す。画面の値と違う送信（JavaScript が書き換えた値）はそのまま。 */
+    private static void linkHidden(List<Model.Step> steps, List<String> responses) {
+        for (int i = 1; i < steps.size(); i++) {
+            var step = steps.get(i);
+            var path = step.path();
+            int q = path.indexOf('?');
+            if (q >= 0) {
+                path = path.substring(0, q + 1) + linkPairs(steps, responses, i, path.substring(q + 1));
+            }
+            var body = step.body();
+            if (body != null && step.headers().entrySet().stream().anyMatch(h -> h.getKey().equalsIgnoreCase(
+                    "content-type") && h.getValue().startsWith("application/x-www-form-urlencoded"))) {
+                body = linkPairs(steps, responses, i, body);
+            }
+            steps.set(i, with(steps.get(i), step.headers(), body, path));
+        }
+    }
+
+    private static String linkPairs(List<Model.Step> steps, List<String> responses, int at, String text) {
+        var parts = text.split("&");
+        for (int p = 0; p < parts.length; p++) {
+            var kv = parts[p].split("=", 2);
+            if (kv.length != 2 || kv[1].isEmpty() || kv[1].contains("${")) {
+                continue;
+            }
+            var variable = hidden(steps, responses, at, decode(kv[0]), decode(kv[1]));
+            if (variable != null) {
+                parts[p] = kv[0] + "=${" + variable + "}";
+            }
+        }
+        return String.join("&", parts);
+    }
+
+    private static String decode(String text) {
+        try {
+            return URLDecoder.decode(text, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return text;
+        }
+    }
+
+    /** 直近の、この名前の hidden がある画面を見る。最初の hidden の値が送った値と同じなら、取り出しを足す。 */
+    private static String hidden(List<Model.Step> steps, List<String> responses, int before, String key,
+            String value) {
+        var named = Pattern.compile("(?i)\\bname\\s*=\\s*([\"'])" + Pattern.quote(key) + "\\1");
+        for (int i = before - 1; i >= 0; i--) {
+            var tags = INPUT_TAG.matcher(responses.get(i));
+            while (tags.find()) {
+                var tag = tags.group();
+                if (!named.matcher(tag).find() || !tag.matches("(?is).*\\btype\\s*=\\s*[\"']?hidden\\b.*")) {
+                    continue;
+                }
+                var start = "<input(?=[^>]*\\btype\\s*=\\s*[\"']?hidden\\b)(?=[^>]*\\bname\\s*=\\s*[\"']"
+                        + Pattern.quote(key) + "[\"'])[^>]*?\\bvalue\\s*=\\s*";
+                for (var regex : new String[] { "(?i)" + start + "\"([^\"]*)\"", "(?i)" + start + "'([^']*)'" }) {
+                    var m = Pattern.compile(regex).matcher(responses.get(i));
+                    if (m.find() && m.group(1).equals(value)) {
+                        var name = key.replaceAll("[^A-Za-z0-9_]", "_");
+                        var extracts = steps.get(i).extracts();
+                        if (extracts.stream().noneMatch(e -> e.name().equals(name))) {
+                            extracts.add(new Model.Extract(name, "regex", regex));
+                        }
+                        return name;
+                    }
+                }
+                return null;
+            }
+        }
+        return null;
+    }
+
     private static String extractor(List<Model.Step> steps, List<String> responses, int before, String key,
             String value) {
         if (value.isEmpty()) {
@@ -220,8 +385,9 @@ public final class HarImporter {
     private static Model.Step mask(Model.Step step, List<String> warnings) {
         var headers = new LinkedHashMap<String, String>();
         for (var h : step.headers().entrySet()) {
-            boolean auth = h.getKey().equalsIgnoreCase("authorization") && !h.getValue().contains("${");
-            headers.put(h.getKey(), auth ? secret("authorization", warnings) : h.getValue());
+            var name = h.getKey();
+            boolean auth = name.equalsIgnoreCase("authorization") && !h.getValue().contains("${");
+            headers.put(name, auth || isSecret(name, h.getValue()) ? secret(name, warnings) : h.getValue());
         }
         var body = step.body();
         if (body != null && body.startsWith("{")) {

@@ -357,6 +357,9 @@ public class ApiResource {
                     || step.path() == null || !step.path().startsWith("/")) {
                 throw new IllegalArgumentException("ステップのメソッドとパス（/ 始まり）を確認してください: " + step.name());
             }
+            if (step.extracts() != null) {
+                step.extracts().forEach(e -> ScenarioClient.checkExtract(step.name(), e));
+            }
         }
         // 登録していないドメインのシナリオは作れない
         guard.checkBase(s.baseUrl());

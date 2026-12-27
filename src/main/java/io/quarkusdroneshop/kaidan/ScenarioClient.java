@@ -194,6 +194,39 @@ final class ScenarioClient {
         return null;
     }
 
+    /** JSONPath の $.a.b[0] や ['a'] の書き方を、点区切り a.b.0 にする。 */
+    static String dotted(String expr) {
+        return expr.strip().replaceFirst("^\\$", "").replaceAll("\\[\\s*['\"]([^'\"\\]]+)['\"]\\s*]", ".$1")
+                .replaceAll("\\[\\s*(\\d+)\\s*]", ".$1").replaceFirst("^\\.", "");
+    }
+
+    /** 取り出しの指定の誤りは、保存するときに知らせる。 */
+    static void checkExtract(String step, Model.Extract e) {
+        var where = step + " の取り出し「" + e.name() + "」: ";
+        var type = e.type() == null ? "regex" : e.type();
+        if (e.expr() == null || e.expr().isBlank()) {
+            throw new IllegalArgumentException(where + "式を入れてください");
+        }
+        if (type.equals("regex")) {
+            int groups;
+            try {
+                groups = Pattern.compile(e.expr()).matcher("").groupCount();
+            } catch (java.util.regex.PatternSyntaxException ex) {
+                throw new IllegalArgumentException(where + "正規表現の書き方に誤りがあります（" + (ex.getIndex() + 1) + "文字目付近）");
+            }
+            if (groups == 0) {
+                throw new IllegalArgumentException(where + "取り出す部分を ( ) で囲んでください");
+            }
+        } else if (type.equals("json")) {
+            var path = dotted(e.expr());
+            if (path.isEmpty() || path.startsWith("/") || path.matches(".*(\\[|]|\\*|\\?|\\.\\.|\\.$).*")) {
+                throw new IllegalArgumentException(where + "JSON は data.items.0.id か $.data.items[0].id の形で指定してください（* や条件は使えません）");
+            }
+        } else if (!type.equals("header")) {
+            throw new IllegalArgumentException(where + "種類は regex、json、header のどれかです（XPath は使えません）");
+        }
+    }
+
     private String extract(Model.Step step, HttpResponse<String> response) {
         if (step.extracts() == null) {
             return null;
@@ -208,7 +241,7 @@ final class ScenarioClient {
                 case "json" -> {
                     try {
                         var node = JSON.readTree(response.body());
-                        for (var part : e.expr().split("\\.")) {
+                        for (var part : dotted(e.expr()).split("\\.")) {
                             node = node == null ? null
                                     : node.isArray() ? node.get(Integer.parseInt(part)) : node.get(part);
                         }

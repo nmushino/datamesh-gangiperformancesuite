@@ -156,7 +156,7 @@ final class Correlator {
         return new Candidate(step, source, name, type, expr, used.value(), used.raw());
     }
 
-    private static String jsonPath(String body, String value) {
+    static String jsonPath(String body, String value) {
         var text = body.stripLeading();
         if (!text.startsWith("{") && !text.startsWith("[")) {
             return null;

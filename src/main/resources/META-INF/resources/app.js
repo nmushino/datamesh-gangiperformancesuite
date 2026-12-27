@@ -113,6 +113,17 @@ const droneshopSample = baseUrl => ({
   ]
 });
 
+/* シナリオを JSON ファイルに書き出す。別の環境では「書き出したファイルから登録」で読み込む */
+function exportScenario(s) {
+  const file = {format: 'gangi-scenario', version: 1, name: s.name, baseUrl: s.baseUrl, steps: s.steps, csv: s.csv};
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], {type: 'application/json'}));
+  link.download = `${s.name.replace(/[\\/:*?"<>|]/g, '_')}.scenario.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  say('書き出しました。テストデータの CSV と、伏せていない値はファイルに含まれます。');
+}
+
 async function scenarios(selected) {
   const [all, hosts, record] = await Promise.all([api('/scenarios'), api('/hosts'), api('/record')]);
   if (!hosts.length) {
@@ -141,7 +152,7 @@ async function scenarios(selected) {
         <p class="muted">手元の PC で記録する場合の同じ操作：<br><code id="rcmd"></code></p>
         <label class="check"><input type="checkbox" id="rStatic" checked>画像・CSS・JavaScript・フォントを除く</label>
         <label class="check"><input type="checkbox" id="rMask" checked>パスワードと認証情報を伏せる</label>
-        <label class="check"><input type="checkbox" id="rCsrf" checked>CSRFトークンを自動で引き継ぐ</label>
+        <label class="check"><input type="checkbox" id="rCsrf" checked>CSRF・ログインのトークンと hidden の値を自動で引き継ぐ</label>
         <div class="actions"><button class="primary" id="recStart">記録を始める</button></div>`}
   </section>
   <div class="cols">
@@ -151,7 +162,7 @@ async function scenarios(selected) {
       <label for="har">HARファイル</label><input id="har" type="file" accept=".har,.json">
       <label class="check"><input type="checkbox" id="oStatic" checked>画像・CSS・JavaScript・フォントを除く</label>
       <label class="check"><input type="checkbox" id="oMask" checked>パスワードと認証情報を伏せる</label>
-      <label class="check"><input type="checkbox" id="oCsrf" checked>CSRFトークンを自動で引き継ぐ</label>
+      <label class="check"><input type="checkbox" id="oCsrf" checked>CSRF・ログインのトークンと hidden の値を自動で引き継ぐ</label>
       <div class="muted">最初に残った通信と違うドメインは、常に除きます。</div>
       <div class="actions"><button class="primary" id="import">取り込む</button></div></section>
     <section><h2>droneshop の例から作る</h2>
@@ -159,9 +170,14 @@ async function scenarios(selected) {
       <p class="muted">店の画面を開いて1件注文する2ステップです。実行すると注文データが実際に作られます。</p>
       <div class="actions"><button id="sample">例を追加</button></div></section>
   </div>
+  <section><h2>書き出したファイルから登録</h2>
+    <p class="muted">「書き出し」で保存した JSON を読み込みます。対象のドメインは先に登録してください。<code>\${secret.名前}</code> の値はファイルに含まれないため、環境変数で設定します。</p>
+    <label for="jf">シナリオの JSON ファイル</label><input id="jf" type="file" accept=".json">
+    <label for="ju">対象URL（空欄ならファイルのまま）</label><input id="ju">
+    <div class="actions"><button id="jimport">登録する</button></div></section>
   <section class="scenarios"><h2>登録済みシナリオ（${esc(domain)}） <span class="count">${list.length}件</span></h2>${list.length ? table(['名前', '対象', 'ステップ', '操作'], list.map(s => [
       `<strong>${esc(s.name)}</strong>`, `<span class="muted">${esc(s.baseUrl)}</span>`, `<span class="steps">${s.steps.length}</span>`,
-      `<span class="ops"><a class="op primary" href="#test/${s.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${s.id}">${icon('preview')}プレビュー</a><a class="op" href="#edit/${s.id}">${icon('edit')}編集</a><a class="op danger" href="#" data-del="${s.id}" aria-label="${esc(s.name)} を削除">${icon('remove')}削除</a></span>`]))
+      `<span class="ops"><a class="op primary" href="#test/${s.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${s.id}">${icon('preview')}プレビュー</a><a class="op" href="#" data-export="${s.id}">書き出し</a><a class="op" href="#edit/${s.id}">${icon('edit')}編集</a><a class="op danger" href="#" data-del="${s.id}" aria-label="${esc(s.name)} を削除">${icon('remove')}削除</a></span>`]))
       : '<p class="muted">このドメインのシナリオは、まだありません。</p>'}</section>
   ${orphans.length ? `<section><h2>ドメインが未登録のシナリオ</h2><p class="muted">ドメインを登録すると使えるようになります。</p>
     ${table(['名前', '対象'], orphans.map(x => [esc(x.name), esc(x.baseUrl)]))}<div class="actions"><a class="button" href="#domains">ドメインを登録する</a></div></section>` : ''}`;
@@ -194,6 +210,23 @@ async function scenarios(selected) {
       skipStatic: $('oStatic').checked, mask: $('oMask').checked, detectCsrf: $('oCsrf').checked}});
     location.hash = 'edit/' + result.scenario.id;
     setTimeout(() => say([`${result.scenario.steps.length}ステップを取り込みました（除外 ${result.skipped}件）`, ...result.warnings].join('\n')), 300);
+  });
+  $('jimport').onclick = guard(async () => {
+    const file = $('jf').files[0];
+    if (!file) throw new Error('シナリオの JSON ファイルを選んでください');
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (e) { throw new Error('JSON として読めないファイルです'); }
+    if (data?.format !== 'gangi-scenario' || data.version !== 1) {
+      throw new Error('このツールで書き出したシナリオではありません。HAR は「記録を取り込む」を使ってください');
+    }
+    const saved = await api('/scenarios', {method: 'POST', body: {
+      name: data.name, baseUrl: $('ju').value.trim() || data.baseUrl, steps: data.steps, csv: data.csv}});
+    location.hash = 'edit/' + saved.id;
+    setTimeout(() => say(`「${saved.name}」を登録しました`), 300);
+  });
+  view.querySelectorAll('[data-export]').forEach(a => a.onclick = e => {
+    e.preventDefault();
+    exportScenario(list.find(x => x.id === a.dataset.export));
   });
   $('sample').onclick = guard(async () => {
     await api('/scenarios', {method: 'POST', body: droneshopSample($('su').value)});
@@ -343,7 +376,7 @@ async function preview(id) {
     if ($('back')) $('back').onclick = guard(async () => show(r.row, false));
   };
   view.innerHTML = `<div><h1>シナリオのプレビュー</h1><div>${esc(s.name)}　<span class="muted">${esc(s.baseUrl)}</span></div></div>
-    <div class="actions" style="margin:0"><a class="button" href="#scenarios">一覧に戻る</a><a class="button" href="#edit/${id}">${icon('edit')}編集</a></div>
+    <div class="actions" style="margin:0"><a class="button" href="#scenarios">一覧に戻る</a><a class="button" href="#edit/${id}">${icon('edit')}編集</a><button type="button" id="export">書き出し</button></div>
     <div id="pv"></div><dialog id="allDialog" aria-label="上から順に実行した結果"></dialog>`;
   // ポップアップ（画面で実行）から呼ばれる。別のシナリオに移っていたら反映しない
   window.showReplayed = (scenario, row, steps) => {
@@ -352,6 +385,7 @@ async function preview(id) {
     $('result').scrollIntoView();
     return true;
   };
+  $('export').onclick = () => exportScenario(s);
   await show(0, false);
 }
 
@@ -432,8 +466,12 @@ async function edit(id) {
             return {name, url: url || '', expectText: text.join(' ')};
           })} : null,
         body: v('sBody') || null,
-        extracts: v('sExtract').split('\n').map(l => l.trim().match(/^(\S+)\s+(regex|json|header)\s+(.+)$/))
-          .filter(Boolean).map(m => ({name: m[1], type: m[2], expr: m[3]}))};
+        extracts: v('sExtract').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+          // 形式に合わない行は、黙って捨てずに知らせる
+          const m = l.match(/^(\S+)\s+(\S+)\s+(.+)$/);
+          if (!m) throw new Error(`取り出す値は「名前 regex|json|header 式」の形で入れてください: ${l}`);
+          return {name: m[1], type: m[2], expr: m[3]};
+        })};
     })});
   $('toPreview').onclick = guard(async () => {
     await api('/scenarios/' + id, {method: 'PUT', body: collect()});
