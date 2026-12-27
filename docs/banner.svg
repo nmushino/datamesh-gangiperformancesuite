@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="Gangi Performance Suite。DataMesh基盤で利用できる次世代ロードテストツール">
+<rect width="1280" height="320" fill="#171c26"/>
+<rect x="700" y="238" width="60" height="34" rx="3" fill="#2746a8" fill-opacity="0.35"/>
+<rect x="700" y="238" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="768" y="216" width="60" height="56" rx="3" fill="#2746a8" fill-opacity="0.41"/>
+<rect x="768" y="216" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="836" y="192" width="60" height="80" rx="3" fill="#2746a8" fill-opacity="0.48"/>
+<rect x="836" y="192" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="904" y="166" width="60" height="106" rx="3" fill="#2746a8" fill-opacity="0.54"/>
+<rect x="904" y="166" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="972" y="138" width="60" height="134" rx="3" fill="#2746a8" fill-opacity="0.61"/>
+<rect x="972" y="138" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="1040" y="108" width="60" height="164" rx="3" fill="#2746a8" fill-opacity="0.68"/>
+<rect x="1040" y="108" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="1108" y="76" width="60" height="196" rx="3" fill="#2746a8" fill-opacity="0.74"/>
+<rect x="1108" y="76" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<rect x="1176" y="44" width="60" height="228" rx="3" fill="#2746a8" fill-opacity="0.80"/>
+<rect x="1176" y="44" width="60" height="5" rx="2" fill="#5b8fe0"/>
+<polyline fill="none" stroke="#f47230" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" points="730,256 798,252 866,247 934,239 1002,226 1070,202 1138,160 1206,84"/>
+<circle cx="730" cy="256" r="5" fill="#f47230"/>
+<circle cx="798" cy="252" r="5" fill="#f47230"/>
+<circle cx="866" cy="247" r="5" fill="#f47230"/>
+<circle cx="934" cy="239" r="5" fill="#f47230"/>
+<circle cx="1002" cy="226" r="5" fill="#f47230"/>
+<circle cx="1070" cy="202" r="5" fill="#f47230"/>
+<circle cx="1138" cy="160" r="5" fill="#f47230"/>
+<circle cx="1206" cy="84" r="5" fill="#f47230"/>
+<line x1="700" x2="1236" y1="273" y2="273" stroke="#3a4558" stroke-width="2"/>
+<g fill="#e2463c"><rect x="72" y="72" width="14" height="14" rx="2"/><rect x="88" y="58" width="14" height="28" rx="2"/><rect x="104" y="44" width="14" height="42" rx="2"/></g>
+<text x="136" y="74" font-family="Helvetica Neue, Helvetica, Arial, Hiragino Sans, sans-serif" font-size="21" fill="#9aa5b8">Data Integration Modernize</text>
+<text x="70" y="156" font-family="Helvetica Neue, Helvetica, Arial, Hiragino Sans, sans-serif" font-size="62" font-weight="800" fill="#ffffff">Gangi</text>
+<text x="70" y="216" font-family="Helvetica Neue, Helvetica, Arial, Hiragino Sans, sans-serif" font-size="50" font-weight="700" fill="#ffffff">Performance Suite</text>
+<rect x="72" y="236" width="510" height="38" rx="19" fill="#2746a8"/>
+<text x="327" y="262" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, Hiragino Sans, sans-serif" font-size="20" font-weight="700" fill="#ffffff">DataMesh基盤で利用できる次世代ロードテストツール</text>
+<text x="72" y="302" font-family="Helvetica Neue, Helvetica, Arial, Hiragino Sans, sans-serif" font-size="17" fill="#b9c3d4">ドメインをまたぐデータの到達と SLO まで、負荷をかけながら確かめる</text>
+</svg>
