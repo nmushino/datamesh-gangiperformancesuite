@@ -16,23 +16,44 @@ const COLORS = ['#1b57b8', '#c2510c', '#00755e', '#7b3fb5', '#b0224a', '#52606d'
 const percent = (v, used, unit) => v == null ? `<span class="muted">${used ? Math.round(used) + ' ' + unit + '（上限なし）' : '値なし'}</span>`
   : `<span class="bar"><i class="${v >= 80 ? 'hot' : ''}" style="width:${Math.min(100, v)}%"></i></span>${Math.round(v)}%`;
 
+/*
+ * Pod の使用率のグラフ。note は何が 100% か、warn は注意の線、floor は縦軸の最小の上限。
+ * 値は点にマウスを乗せると出る（書き出した HTML でも使える）。
+ */
+const USAGE = {
+  cpuAvg: {warn: 80, floor: 100, note: '100% は Pod に設定した CPU の上限です。Pod が複数あるときは平均です。'},
+  memoryAvg: {warn: 90, floor: 100, note: '100% は Pod に設定したメモリの上限で、超えると Pod は再起動されます。Pod が複数あるときは平均です。'},
+  heapPercent: {warn: 90, floor: 100, note: '100% は Java が使えるメモリ（ヒープ）の最大です。Pod が複数あるときは、一番多く使っている Pod の値です。'},
+  gcPercent: {warn: 10, floor: 20, note: 'Java が不要なメモリを片付けるために処理を止めた時間の割合です。Pod が複数あるときは、一番長く止まった Pod の値です。'}
+};
+
 function usageChart(title, monitors, key) {
   const shown = monitors.filter(m => m.samples.some(s => s[key] != null));
   if (!shown.length) return '';
+  const {warn, floor, note} = USAGE[key];
+  const values = shown.flatMap(m => m.samples.map(s => s[key]).filter(v => v != null));
+  const peak = Math.max(...values);
   const end = Math.max(1, ...shown.flatMap(m => m.samples.map(s => s.second)));
-  const top = Math.max(100, ...shown.flatMap(m => m.samples.map(s => s[key] || 0)));
-  const x = t => 56 + 470 * t / end, y = v => 210 - 190 * v / top;
-  return `<section><h2>${title}</h2><svg viewBox="0 0 540 240" role="img" aria-label="${title}">
-    ${[0, .5, 1].map(f => `<line x1="56" x2="526" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e1e6ea"/>
-      <text x="48" y="${y(top * f) + 4}" text-anchor="end" font-size="13" fill="#52606d">${Math.round(top * f)}</text>`).join('')}
+  const top = Math.max(floor, Math.ceil(peak / 20) * 20);
+  const x = t => 48 + 476 * t / end, y = v => 192 - 172 * v / top;
+  const text = (px, py, anchor, body, fill = '#52606d') => `<text x="${px}" y="${py}" text-anchor="${anchor}" font-size="17" fill="${fill}">${body}</text>`;
+  return `<section><h2>${title}</h2>
+    <p class="usagePeak">最大 <strong>${num(peak)}%</strong>${peak >= warn ? ` <span class="st st-ng">▲ 注意の ${warn}% 以上</span>` : ''}</p>
+    <svg viewBox="0 0 540 224" role="img" aria-label="${title}　最大 ${num(peak)}%">
+    ${[0, .5, 1].map(f => `<line x1="48" x2="524" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e1e6ea"/>${text(40, y(top * f) + 5, 'end', Math.round(top * f))}`).join('')}
+    <line x1="48" x2="524" y1="${y(warn)}" y2="${y(warn)}" stroke="#b45309" stroke-width="1.5" stroke-dasharray="6 4"/>
+    ${text(524, y(warn) - 5, 'end', `注意 ${warn}%`, '#92400e')}
     ${shown.map((m, i) => {
       const points = m.samples.filter(s => s[key] != null);
-      return `<polyline fill="none" stroke="${COLORS[i % 6]}" stroke-width="2.5" points="${points.map(s => `${x(s.second)},${y(s[key])}`).join(' ')}"/>`
-        + points.map(s => `<circle cx="${x(s.second)}" cy="${y(s[key])}" r="2.5" fill="${COLORS[i % 6]}"/>`).join('');
+      const line = points.map(s => `${x(s.second)},${y(s[key])}`).join(' ');
+      return (shown.length === 1 ? `<polygon fill="${COLORS[i % 6]}" opacity=".1" points="${x(points[0].second)},${y(0)} ${line} ${x(points.at(-1).second)},${y(0)}"/>` : '')
+        + `<polyline fill="none" stroke="${COLORS[i % 6]}" stroke-width="2" stroke-linejoin="round" points="${line}"/>`
+        + points.map(s => `<g><circle cx="${x(s.second)}" cy="${y(s[key])}" r="${points.length > 40 ? 0 : 3}" fill="${COLORS[i % 6]}"/><circle cx="${x(s.second)}" cy="${y(s[key])}" r="9" fill="transparent"><title>${esc(m.name)}　${clock(s.second)}　${num(s[key])}%</title></circle></g>`).join('');
     }).join('')}
-    <text x="56" y="232" font-size="13" fill="#52606d">0:00</text>
-    <text x="526" y="232" text-anchor="end" font-size="13" fill="#52606d">${clock(end)}</text></svg>
-    <div class="legend">${shown.map((m, i) => `<span><i style="background:${COLORS[i % 6]}"></i>${esc(m.name)}</span>`).join('')}</div></section>`;
+    ${text(48, 218, 'start', '0:00')}${text(286, 218, 'middle', clock(Math.round(end / 2)))}${text(524, 218, 'end', clock(end))}</svg>
+    ${shown.length > 1 ? `<div class="legend">${shown.map((m, i) => `<span><i style="background:${COLORS[i % 6]}"></i>${esc(m.name)}</span>`).join('')}</div>`
+      : `<p class="muted usageWho">対象：${esc(shown[0].name)}</p>`}
+    <p class="muted usageNote">${note}</p></section>`;
 }
 function comfortCard(r, card) {
   const l = r.limit;
@@ -428,11 +449,11 @@ function reportHtml(r, actions = '', base = null) {
       ${networkCheck(r)}
       ${lagResults(r)}
       ${watchResults(r)}
-      ${monitorResults(r)}
       ${diskResults(r)}
-      ${trendResults(r)}
       ${loadCharts(points, {goal: c.goalP95Seconds, pk, pn, requests, failed, pageViews: r.pageViews, runs: (r.scenarios || []).reduce((n, s) => n + s.runs, 0)})}
       ${scenarioResults(r)}
+      ${monitorResults(r)}
+      ${trendResults(r)}
       ${productResults(r)}
       <section><h2>実行の条件</h2>${table(['項目', '内容'], [
         ['開始', esc(new Date(r.startedAt).toLocaleString('ja-JP'))], ['所要時間', total], ['終了理由', esc(r.stopReason)],
@@ -451,8 +472,8 @@ function reportHtml(r, actions = '', base = null) {
     ${r.monitors.length ? pane('pods', `<section><h2>限界の原因</h2><p>${esc(r.cause)}</p>
         ${r.durationSeconds < 120 ? '<p class="muted">監視値の更新は数十秒おきのため、短いテストでは負荷が値に反映されないことがあります。</p>' : ''}
         ${monitorTable(r)}</section>
-        <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}
-        ${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>
+        <div class="usage">${usageChart('CPU使用率（%）', r.monitors, 'cpuAvg')}
+        ${usageChart('メモリ使用率（%）', r.monitors, 'memoryAvg')}</div>
         ${jvmResults(r.monitors)}`) : ''}
     ${pane('errors', `<section><h2>HTTPステータスの内訳</h2>${statuses.length ? table(['ステータス', '件数', '割合'], statuses.map(([k, v]) => [statusBadge(parseInt(k, 10), esc(k)), num(v), num(100 * v / requests) + '%'])) : '<p class="muted">このレポートには記録がありません。</p>'}</section>
       <section><h2>エラーの内容</h2>${Object.keys(r.errors).length ? table(['内容', '件数'], Object.entries(r.errors).map(([k, v]) => [esc(k), v])) : '<p class="muted">エラーはありません。</p>'}</section>`)}`;
@@ -496,11 +517,11 @@ function jvmResults(monitors) {
   if (!list.length) return '';
   const peak = (m, key) => m.samples.reduce((top, s) => s[key] == null ? top : Math.max(top ?? 0, s[key]), null);
   const show = (v, unit) => v == null ? '—' : num(v) + unit;
-  return `<section style="margin-top:24px"><h2>Quarkus の指標（最大）</h2>${table(['対象', 'ヒープ使用量', 'ヒープ使用率', 'GC停止の割合', 'スレッド', 'サーバーの件/秒', 'サーバーの平均応答'], list.map(m => [
+  return `<div class="usage" style="margin-top:24px">${usageChart('Java のメモリ（ヒープ）使用率（%）', list, 'heapPercent')}${usageChart('GC（メモリの片付け）で止まった時間（%）', list, 'gcPercent')}</div>
+    <section style="margin-top:24px"><h2>Quarkus の指標（最大）</h2>${table(['対象', 'ヒープ使用量', 'ヒープ使用率', 'GC停止の割合', 'スレッド', 'サーバーの件/秒', 'サーバーの平均応答'], list.map(m => [
     esc(m.name), show(peak(m, 'heapMiB'), ' MiB'), show(peak(m, 'heapPercent'), '%'), show(peak(m, 'gcPercent'), '%'), show(peak(m, 'threads'), ''),
     show(peak(m, 'serverRps'), ''), show(peak(m, 'serverMs'), ' ms')]))}
-    <p class="muted">ヒープ使用量は Pod の合計、ほかは一番高い Pod の値です。応答時間は対象のサーバーが測った値で、通信の時間を含みません。</p></section>
-    <div class="cols" style="margin-top:24px">${usageChart('ヒープ使用率（%、一番高いPod）', list, 'heapPercent')}${usageChart('GC停止の割合（%、一番高いPod）', list, 'gcPercent')}</div>`;
+    <p class="muted">テスト中の一番大きい値です。Pod が複数あるとき、ヒープ使用量と件/秒は全 Pod の合計、平均応答は全 Pod の平均、ほかは一番高い Pod の値です。平均応答は対象のサーバーが測った時間で、通信の時間を含みません。</p></section>`;
 }
 
 function monitorTable(r) {
@@ -513,7 +534,7 @@ function monitorTable(r) {
 function monitorResults(r) {
   if (!r.monitors.length) return '';
   return `<section><h2>監視Pod</h2>${monitorTable(r)}</section>
-    <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>
+    <div class="usage">${usageChart('CPU使用率（%）', r.monitors, 'cpuAvg')}${usageChart('メモリ使用率（%）', r.monitors, 'memoryAvg')}</div>
     ${jvmResults(r.monitors)}`;
 }
 

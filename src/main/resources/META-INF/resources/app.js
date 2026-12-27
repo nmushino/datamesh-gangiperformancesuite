@@ -1064,13 +1064,13 @@ async function running() {
       <div style="margin-top:24px">${status.series.length ? loadCharts(status.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100})),
         {goal: status.config.goalP95Seconds, pk, pn, requests: status.requests, failed: status.failed, pageViews: status.pageViews, runs: status.scenarioRuns})
         : '<section><p class="muted">最初の値を待っています…</p></section>'}</div>
-      ${status.monitors.length ? `<section style="margin-top:24px"><h2>監視中のPod</h2>${table(['対象', '役割', 'Pod数', 'CPU（上限比）', 'メモリ（上限比）', '再起動', '状態'], status.monitors.map(m => {
+      ${status.monitors.length ? `<section style="margin-top:24px"><h2>監視中のPod</h2>${table(['対象', '役割', 'Pod数', 'CPU使用率', 'メモリ使用率', '再起動', '状態'], status.monitors.map(m => {
         const s = m.samples.at(-1) || {};
         const busy = s.cpuMax >= 90 || s.memoryMax >= 90;
         return [esc(m.name), roles[m.role], s.pods ?? '—', percent(s.cpuAvg, s.cpuMilli, 'm'), percent(s.memoryAvg, s.memoryMiB, 'MiB'), m.restarts + '回',
           m.error ? `<span class="ng">${esc(m.error)}</span>` : busy ? '<span class="ng">▲ 逼迫</span>' : m.samples.length ? '取得中' : '取得待ち'];
-      }))}<p class="muted">クラスタの監視値は数十秒おきに更新されます。CPU とメモリは Pod の平均です。</p></section>
-      <div class="cols" style="margin-top:24px">${usageChart('CPU使用率の推移（上限比、%）', status.monitors, 'cpuAvg')}${usageChart('メモリ使用率の推移（上限比、%）', status.monitors, 'memoryAvg')}</div>`
+      }))}<p class="muted">クラスタの監視値は数十秒おきに更新されます。使用率は Pod に設定した上限を 100% とした値で、Pod が複数あるときは平均です。</p></section>
+      <div class="usage" style="margin-top:24px">${usageChart('CPU使用率の推移（%）', status.monitors, 'cpuAvg')}${usageChart('メモリ使用率の推移（%）', status.monitors, 'memoryAvg')}</div>`
       : '<section style="margin-top:24px"><h2>監視中のPod</h2><p class="muted">監視するPodがありません。「監視Pod」で登録し、テスト実行の画面で選ぶと、Pod数・CPU・メモリ・再起動を表示します。</p></section>'}
       ${jvmResults(status.monitors)}
       ${diskResults({disks: status.disks})}
