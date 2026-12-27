@@ -164,7 +164,7 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .usage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:stretch}
 .usage .usageNote{margin:6px 0 0;font-size:13px}
 @media(max-width:760px){.usage{grid-template-columns:1fr}}
-.usageRows{display:flex;flex-direction:column;gap:24px}.usageName{margin:0 0 8px;font-size:17px}.usageKey{margin:0 0 6px;font-size:13px}.usageKey>span{display:inline-flex;align-items:center;gap:6px}
+.usageRows{display:flex;flex-direction:column;gap:24px;margin-top:24px}.usageName{margin:0 0 8px;font-size:17px}.usageKey{margin:0 0 6px;font-size:13px}.usageKey>span{display:inline-flex;align-items:center;gap:6px}
 .usageKey svg{width:22px;height:8px;flex:none}.usageKey{justify-content:flex-start;gap:6px 16px}
 .usagePlot{position:relative}.usagePlot svg{touch-action:pan-y}
 .usage>section{margin:0}

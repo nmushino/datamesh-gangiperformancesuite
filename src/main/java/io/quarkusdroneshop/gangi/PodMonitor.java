@@ -1,6 +1,8 @@
 package io.quarkusdroneshop.gangi;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,14 +15,20 @@ final class PodMonitor {
         final Monitoring.Target target;
         final List<Monitoring.Sample> samples = new CopyOnWriteArrayList<>();
         final Map<String, int[]> restarts = new java.util.concurrent.ConcurrentHashMap<>();
-        /** 前回の指標。累計の値は差から求める。 */
-        final Map<String, QuarkusMetrics.Reading> readings = new HashMap<>();
+        /** 直近の指標。累計の値は差から求める。 */
+        final Map<String, Deque<QuarkusMetrics.Reading>> readings = new HashMap<>();
         volatile String error;
 
         Series(Monitoring.Target target) {
             this.target = target;
         }
     }
+
+    /**
+     * GC の割合を測る長さ。停止時間は停止が終わったときにまとめて加わるので、
+     * 読む間隔（0.5秒）でそのまま割ると 100% を超えることがある。
+     */
+    private static final long GC_WINDOW_NANOS = 2_000_000_000L;
 
     private final KubeClient kube;
     private final List<Series> series;
@@ -84,7 +92,7 @@ final class PodMonitor {
     }
 
     static Monitoring.Sample sample(double second, int users, List<Monitoring.Pod> pods,
-            Map<String, QuarkusMetrics.Reading> previous) {
+            Map<String, Deque<QuarkusMetrics.Reading>> history) {
         var cpu = new ArrayList<Double>();
         var memory = new ArrayList<Double>();
         double cpuMilli = 0;
@@ -117,7 +125,29 @@ final class PodMonitor {
             if (now == null) {
                 continue;
             }
-            var before = previous.put(p.name(), now);
+            var readings = history.computeIfAbsent(p.name(), n -> new ArrayDeque<>());
+            var before = readings.peekLast();
+            // 累計が減ったときは再起動したので、前の値は使わない
+            if (before != null && now.gcSeconds() != null && before.gcSeconds() != null
+                    && now.gcSeconds() < before.gcSeconds()) {
+                readings.clear();
+                before = null;
+            }
+            readings.addLast(now);
+            // 先頭は、2秒以上前の中で一番新しい値にする
+            while (readings.size() > 2) {
+                var oldest = readings.removeFirst();
+                if (now.atNanos() - readings.getFirst().atNanos() < GC_WINDOW_NANOS) {
+                    readings.addFirst(oldest);
+                    break;
+                }
+            }
+            var from = readings.getFirst();
+            double span = now.atNanos() - from.atNanos();
+            if (now.gcSeconds() != null && span >= GC_WINDOW_NANOS) {
+                double spent = now.gcSeconds() - (from.gcSeconds() == null ? 0 : from.gcSeconds());
+                gcPercent.add(Math.min(100, 100 * spent / (span / 1e9)));
+            }
             if (now.heapMiB() != null) {
                 heapMiB = (heapMiB == null ? 0 : heapMiB) + now.heapMiB();
                 if (now.heapMaxMiB() != null && now.heapMaxMiB() > 0) {
@@ -130,13 +160,6 @@ final class PodMonitor {
             double seconds = before == null ? 0 : (now.atNanos() - before.atNanos()) / 1e9;
             if (seconds <= 0) {
                 continue;
-            }
-            // 累計が減ったときは再起動したので、差を使わない
-            if (now.gcSeconds() != null) {
-                double spent = now.gcSeconds() - (before.gcSeconds() == null ? 0 : before.gcSeconds());
-                if (spent >= 0) {
-                    gcPercent.add(100 * spent / seconds);
-                }
             }
             if (now.requests() != null && before.requests() != null && now.requests() >= before.requests()) {
                 double count = now.requests() - before.requests();

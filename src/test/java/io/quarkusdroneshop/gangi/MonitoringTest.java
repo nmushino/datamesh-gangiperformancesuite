@@ -37,7 +37,7 @@ class MonitoringTest {
         var second = QuarkusMetrics.parse(metrics(2.0, 300, 6.0), 10_000_000_000L);
         assertEquals(100, first.heapMiB(), 0.001);
         assertEquals(400, first.heapMaxMiB(), 0.001);
-        var previous = new java.util.HashMap<String, QuarkusMetrics.Reading>();
+        var previous = new java.util.HashMap<String, java.util.Deque<QuarkusMetrics.Reading>>();
         PodMonitor.sample(0, 1, List.of(pod(first)), previous);
         var sample = PodMonitor.sample(10, 1, List.of(pod(second)), previous);
         assertEquals(25, sample.heapPercent(), 0.001);
@@ -45,6 +45,18 @@ class MonitoringTest {
         assertEquals(20, sample.serverRps(), 0.001);
         assertEquals(20, sample.serverMs(), 0.001);
         assertEquals(30, sample.threads(), 0.001);
+
+        // 0.5秒の間に 1 秒分の停止が加わっても、直近2秒間の割合になる。2秒たつまでは出さない
+        var history = new java.util.HashMap<String, java.util.Deque<QuarkusMetrics.Reading>>();
+        Double gc = null;
+        for (int i = 0; i <= 6; i++) {
+            var at = QuarkusMetrics.parse(metrics(i < 6 ? 1.0 : 2.0, 100, 2.0), i * 500_000_000L);
+            gc = PodMonitor.sample(i / 2.0, 1, List.of(pod(at)), history).gcPercent();
+            if (i < 4) {
+                assertEquals(null, gc);
+            }
+        }
+        assertEquals(50, gc, 0.001);
     }
 
     private static Monitoring.Pod pod(QuarkusMetrics.Reading jvm) {

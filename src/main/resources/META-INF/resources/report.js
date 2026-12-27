@@ -7,8 +7,12 @@ const resultBadge = (ok, message = '') => ok ? '<span class="st st-ok">✓ 成�
 const table = (heads, rows) => `<div class="scroll"><table><thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
   <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60))
-  + ':' + (s % 60 < 10 ? '0' : '') + (Number.isInteger(s) ? s % 60 : (s % 60).toFixed(1));
+// 監視の値は 0.1 秒の単位で記録するので、表示は秒の端数を切り捨てる
+const clock = t => {
+  const s = Math.floor(t);
+  return (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60))
+    + ':' + String(s % 60).padStart(2, '0');
+};
 
 const roles = {app: 'アプリ', db: 'DB', load: '負荷をかける側', other: 'その他'};
 const COLORS = ['#1b57b8', '#c2510c', '#00755e', '#7b3fb5', '#b0224a', '#52606d'];
@@ -22,9 +26,9 @@ const percent = (v, used, unit) => v == null ? `<span class="muted">${used ? Mat
  */
 const USAGE_PAIRS = [
   {title: 'CPU・メモリ', note: '100% は Pod に設定した上限です。Pod が複数あるときは平均です。',
-    series: [['CPU使用率', 'cpuAvg', '#257de0', '', 80], ['メモリ使用率', 'memoryAvg', '#f47230', '2 3', 90]]},
-  {title: 'Java のヒープ・GC', note: 'ヒープは Java が使える最大を 100%、GC はメモリの片付けで処理が止まった時間の割合です。Pod が複数あるときは一番高い値です。',
-    series: [['ヒープ使用率', 'heapPercent', '#00b894', '', 90], ['GC で止まった時間', 'gcPercent', '#6a4ce2', '2 3', 10]]}
+    series: [['CPU使用率', 'cpuAvg', '#257de0', '', 80], ['メモリ使用率', 'memoryAvg', '#f47230', '', 90]]},
+  {title: 'Java のヒープ・GC', note: 'ヒープは Java が使える最大を 100%、GC は直近2秒間で、メモリの片付けにより処理が止まった時間の割合です。Pod が複数あるときは一番高い値です。',
+    series: [['ヒープ使用率', 'heapPercent', '#00b894', '', 90], ['GC で止まった時間', 'gcPercent', '#6a4ce2', '', 10]]}
 ];
 const usageKey = (color, dash, text) => `<span><svg width="22" height="8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="${color}" stroke-width="2.5" stroke-dasharray="${dash}"/></svg> ${text}</span>`;
 
