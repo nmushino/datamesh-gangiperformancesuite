@@ -825,8 +825,8 @@ async function test(id) {
   <section><h2>テストの種類</h2><div class="actions" style="margin:0">${Object.entries(TEST_KINDS).map(([k, v]) =>
     `<button type="button" data-kind="${k}">${v.label}</button>`).join('')}</div>
     <p class="muted" id="kindNote">選ぶと、下の設定が入ります。あとから変更できます。</p><div class="grid">
-    <label class="check"><input type="radio" name="mode" value="limit" checked>限界を探す（目標を超えるまで上げ、間を絞り込みます）</label>
-    <label class="check"><input type="radio" name="mode" value="normal">通常テスト（最大人数まで上げて終了します）</label></div></section>
+    <label class="check"><input type="radio" name="mode" value="normal" checked>通常テスト（最大人数まで上げて終了します）</label>
+    <label class="check"><input type="radio" name="mode" value="limit">限界を探す（目標を超えるまで上げ、間を絞り込みます）</label></div></section>
   <div class="cols">
     <section><h2>負荷のかけ方</h2><div class="grid">${num('開始ユーザー数', 'start', 10)}${num('最大ユーザー数', 'max', 100)}
       ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}</div>
@@ -836,7 +836,7 @@ async function test(id) {
       <h2 style="margin-top:18px">完了時間</h2><div class="grid"><div><label for="mins">所要時間（分、空欄は指定しない）</label><input id="mins" type="number" min="1" max="1440"></div>
       <div><label for="until">または終了時刻</label><input id="until" type="time"></div></div>
       <p class="muted" id="finishNote">指定すると、間に合うように「同じ人数で流す時間」を自動で決め、時間になったら終了します。</p>
-      <div id="narrow"><h2 style="margin-top:18px">限界の絞り込み</h2>
+      <div id="narrow" hidden><h2 style="margin-top:18px">限界の絞り込み</h2>
       <p class="muted">まず上の設定で人数を増やし、目標を超えたら、超えなかった人数との間を半分ずつ試して限界を探します。下の4つで、その探し方を決めます。</p>
       ${[['prec', '限界を何人単位まで調べるか', 5, '人', '小さいほど細かく分かりますが、時間がかかります。5なら、限界を5人以内の誤差で求めます。'],
          ['rep', '限界を何回測るか', 3, '回', '1〜5回。結果は、各回の限界の真ん中の値（中央値）です。'],
@@ -900,30 +900,60 @@ async function test(id) {
     share();
   };
   view.querySelectorAll('.unpick').forEach(b => b.onclick = () => setPicked(picked().filter(x => x !== b.dataset.id)));
-  // ポップアップでは、ドメインを切り替えても選んだものを覚えておき、「反映」でシナリオ欄に入れる
+  // ポップアップは2段階。ドメインを選んでから、そのドメインのシナリオを選び、「反映」でシナリオ欄に入れる
   $('choose').onclick = () => {
     const dialog = $('pickDialog'), draft = new Set(picked());
-    dialog.innerHTML = `<h2>ドメインとシナリオを選ぶ</h2>
-      <p class="muted">複数のドメインから選ぶと、複合シナリオになります。</p>
-      <div class="pickList">${hosts.map(h => {
-        const found = list.filter(s => domainOf(s) === h.host);
-        return `<fieldset><legend>${domainName(h.host)}　<span class="muted">${found.length}件</span></legend>${found.map(s => `<label class="check">
-          <input type="checkbox" value="${s.id}" ${draft.has(s.id) ? 'checked' : ''}>${esc(s.name)}
-          <span class="muted">${esc(s.baseUrl)}　${s.steps.length}ステップ</span></label>`).join('') || '<p class="muted">シナリオは、まだありません。<a href="#scenarios">シナリオを作る</a></p>'}</fieldset>`;
-      }).join('')}</div>
-      <p class="muted" role="status"></p>
-      <div class="actions"><button type="button" class="primary" id="pickOk">反映</button><button type="button" id="pickCancel">キャンセル</button></div>`;
-    const count = () => {
-      const chosen = list.filter(s => draft.has(s.id)), domains = new Set(chosen.map(domainOf));
-      dialog.querySelector('[role=status]').textContent = `選択中：${chosen.length}件` + (domains.size > 1 ? `（複合シナリオ：${domains.size}ドメイン）` : '');
-    };
-    dialog.querySelectorAll('.pickList input').forEach(c => c.onchange = () => {
-      c.checked ? draft.add(c.value) : draft.delete(c.value);
+    const scenariosOf = host => list.filter(s => domainOf(s) === host);
+    // すでに選んだシナリオがあるドメインは、選んだ状態で開く
+    const domains = new Set(list.filter(s => draft.has(s.id)).map(domainOf));
+    const chooseDomains = () => {
+      dialog.innerHTML = `<h2>ドメインを選ぶ</h2>
+        <p class="muted">複数のドメインを選ぶと、複合シナリオを組めます。</p>
+        <div class="pickList"><fieldset><legend>ドメイン</legend>${hosts.map(h => {
+          const found = scenariosOf(h.host).length;
+          return `<label class="check"><input type="checkbox" value="${esc(h.host)}" ${domains.has(h.host) ? 'checked' : ''} ${found ? '' : 'disabled'}>${domainName(h.host)}
+            <span class="muted">シナリオ ${found}件</span></label>`;
+        }).join('') || '<p class="muted">ドメインは、まだありません。<a href="#domains">ドメインを登録する</a></p>'}</fieldset></div>
+        <p class="muted" role="status"></p>
+        <div class="actions"><button type="button" class="primary" id="pickNext">次へ</button><button type="button" id="pickCancel">キャンセル</button></div>`;
+      const count = () => {
+        dialog.querySelector('[role=status]').textContent = `選択中：${domains.size}ドメイン`;
+        $('pickNext').disabled = !domains.size;
+      };
+      dialog.querySelectorAll('.pickList input').forEach(c => c.onchange = () => {
+        c.checked ? domains.add(c.value) : domains.delete(c.value);
+        count();
+      });
+      $('pickCancel').onclick = () => dialog.close();
+      $('pickNext').onclick = chooseScenarios;
       count();
-    });
-    $('pickCancel').onclick = () => dialog.close();
-    $('pickOk').onclick = () => { dialog.close(); setPicked([...draft]); };
-    count();
+    };
+    const chooseScenarios = () => {
+      // 外したドメインのシナリオは、反映しない
+      const chosen = () => list.filter(s => draft.has(s.id) && domains.has(domainOf(s)));
+      dialog.innerHTML = `<h2>シナリオを選ぶ</h2>
+        <div class="pickList">${hosts.filter(h => domains.has(h.host)).map(h => {
+          const found = scenariosOf(h.host);
+          return `<fieldset><legend>${domainName(h.host)}　<span class="muted">${found.length}件</span></legend>${found.map(s => `<label class="check">
+            <input type="checkbox" value="${s.id}" ${draft.has(s.id) ? 'checked' : ''}>${esc(s.name)}
+            <span class="muted">${esc(s.baseUrl)}　${s.steps.length}ステップ</span></label>`).join('')}</fieldset>`;
+        }).join('')}</div>
+        <p class="muted" role="status"></p>
+        <div class="actions"><button type="button" id="pickBack">戻る</button><button type="button" class="primary" id="pickOk">反映</button><button type="button" id="pickCancel">キャンセル</button></div>`;
+      const count = () => {
+        const now = chosen(), used = new Set(now.map(domainOf));
+        dialog.querySelector('[role=status]').textContent = `選択中：${now.length}件` + (used.size > 1 ? `（複合シナリオ：${used.size}ドメイン）` : '');
+      };
+      dialog.querySelectorAll('.pickList input').forEach(c => c.onchange = () => {
+        c.checked ? draft.add(c.value) : draft.delete(c.value);
+        count();
+      });
+      $('pickBack').onclick = chooseDomains;
+      $('pickCancel').onclick = () => dialog.close();
+      $('pickOk').onclick = () => { dialog.close(); setPicked(chosen().map(s => s.id)); };
+      count();
+    };
+    chooseDomains();
     dialog.showModal();
   };
   view.querySelectorAll('.weight').forEach(w => w.oninput = mixNote);
