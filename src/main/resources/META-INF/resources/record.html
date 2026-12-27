@@ -10,17 +10,22 @@
     .recbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:#16212c;color:#fff}
     .recbar input{width:260px;margin:0}.recbar button{margin:0}#state{flex:1;min-width:200px}
     #screen{flex:1;min-height:0;background:#444}
+    .fallback summary{cursor:pointer;font-size:13px}.fallback[open]{display:flex;gap:8px;align-items:center}
+    /* キー入力を受け取る欄。かな漢字変換の間だけ、押した場所に見せる */
+    #ime{position:fixed;left:0;top:0;width:1px;height:1.6em;min-height:0;margin:0;padding:0;border:0;opacity:0;resize:none;overflow:hidden;white-space:nowrap;pointer-events:none;z-index:10}
+    #ime.composing{width:260px;padding:2px 6px;opacity:1;background:#fff;color:#1f2933;border:2px solid #2746a8;border-radius:4px}
   </style>
 </head>
 <body>
   <div class="recbar">
     <span id="state" role="status">接続中…</span>
-    <input id="text" placeholder="日本語などは、ここに入れて送る" aria-label="記録用の画面へ送る文字">
-    <button id="send">入力欄へ送る</button>
+    <details class="fallback"><summary>日本語が入らないとき</summary>
+      <input id="text" placeholder="ここに入れて送る" aria-label="記録用の画面へ送る文字"> <button id="send">入力欄へ送る</button></details>
     <button class="primary" id="finish">終了して登録</button>
     <button id="cancel">中止</button>
   </div>
   <div id="screen"></div>
+  <textarea id="ime" rows="1" aria-label="記録用の画面へのキー入力" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
   <script type="module" src="record.js"></script>
 </body>
 </html>

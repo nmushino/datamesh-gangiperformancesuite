@@ -20,18 +20,66 @@ async function connect() {
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   rfb = new RFB($('screen'), url.href);
   rfb.scaleViewport = true;
-  rfb.addEventListener('connect', () => $('state').textContent = '記録中：下の画面を操作してください（最長15分）');
+  // キー入力は画面の映像ではなく #ime が受ける。手元の日本語入力を使うため
+  rfb.focusOnClick = false;
+  rfb.addEventListener('connect', () => {
+    $('state').textContent = '記録中：下の画面を操作してください（日本語もそのまま入力できます。最長15分）';
+    ime.focus({preventScroll: true});
+  });
   rfb.addEventListener('disconnect', () => { if (!done) $('state').textContent = '画面の接続が切れました。再読み込みしてください'; });
 }
 
-$('send').onclick = () => {
+const ime = $('ime');
+let composing = false;
+
+function sendText(text) {
   if (!rfb) return;
-  for (const c of $('text').value) {
+  for (const c of text) {
     const code = c.codePointAt(0);
-    rfb.sendKey(code < 0x100 ? code : 0x01000000 + code, null);
+    rfb.sendKey(c === '\n' ? 0xff0d : c === '\t' ? 0xff09 : code < 0x100 ? code : 0x01000000 + code, null);
   }
+}
+
+// 確定した文字（直接の入力、かな漢字変換、貼り付け）を送って空にする
+function flush() {
+  sendText(ime.value);
+  ime.value = '';
+}
+ime.addEventListener('compositionstart', () => { composing = true; ime.classList.add('composing'); });
+ime.addEventListener('compositionend', () => { composing = false; ime.classList.remove('composing'); flush(); });
+ime.addEventListener('input', e => { if (!composing && !e.isComposing) flush(); });
+
+// 文字にならないキーと、ショートカット
+const KEYS = {Enter: 0xff0d, Backspace: 0xff08, Tab: 0xff09, Escape: 0xff1b, Delete: 0xffff, Home: 0xff50, End: 0xff57,
+  PageUp: 0xff55, PageDown: 0xff56, ArrowLeft: 0xff51, ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54};
+ime.addEventListener('keydown', e => {
+  if (!rfb || composing || e.isComposing || e.keyCode === 229) return;
+  // 記録用ブラウザは Linux なので、Mac の Command は Control にする。貼り付けは手元で行い、input で送る
+  const command = e.ctrlKey || e.metaKey;
+  if (command && e.key.toLowerCase() === 'v') return;
+  const key = KEYS[e.key] ?? (command && e.key.length === 1 ? e.key.toLowerCase().codePointAt(0) : null);
+  if (key == null) return;
+  e.preventDefault();
+  const held = [command && 0xffe3, e.shiftKey && 0xffe1].filter(Boolean);
+  held.forEach(k => rfb.sendKey(k, null, true));
+  rfb.sendKey(key, null);
+  held.reverse().forEach(k => rfb.sendKey(k, null, false));
+});
+
+// 画面を押したら、その場所で入力を受ける（変換の候補が近くに出る）
+for (const type of ['mousedown', 'mouseup', 'touchend']) {
+  $('screen').addEventListener(type, e => {
+    const p = e.changedTouches?.[0] || e;
+    ime.style.left = Math.min(p.clientX, innerWidth - 270) + 'px';
+    ime.style.top = Math.min(p.clientY + 14, innerHeight - 32) + 'px';
+    setTimeout(() => ime.focus({preventScroll: true}));
+  }, true);
+}
+
+$('send').onclick = () => {
+  sendText($('text').value);
   $('text').value = '';
-  rfb.focus();
+  ime.focus({preventScroll: true});
 };
 $('text').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('send').click(); };
 
