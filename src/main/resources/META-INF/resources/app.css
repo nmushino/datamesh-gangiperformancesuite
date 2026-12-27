@@ -168,3 +168,5 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .usageKey svg{width:22px;height:8px;flex:none}.usageKey{justify-content:flex-start;gap:6px 16px}
 .usagePlot{position:relative}.usagePlot svg{touch-action:pan-y}
 .usage>section{margin:0}
+/* 縦に長いタブだけスクロールバーが出て、中身が左右にずれないようにする */
+html{scrollbar-gutter:stable}

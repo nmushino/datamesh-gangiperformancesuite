@@ -37,11 +37,13 @@ async function dashboard() {
     ${guideHtml(hosts.length, scenarioList.length, targets.length + disks.length, list.length)}</div>`;
   if (latest) {
     const draw = () => { trendKey = $('trendOf').value; $('trend').innerHTML = trendChart(list.filter(r => key(r) === trendKey).slice(0, 10).reverse(), at, $('trend').clientWidth); };
-    if (groups.includes(trendKey)) $('trendOf').value = trendKey;
+    // 最新の回が中止などで初めての構成だと線が引けないので、2件以上ある中で一番新しい構成を出す
+    const auto = groups.find(g => list.filter(r => key(r) === g).length >= 2) || groups[0];
+    $('trendOf').value = groups.includes(trendKey) ? trendKey : auto;
     $('trendOf').onchange = draw;
     draw();
-    // 選んでいないときは、いつも最新の構成を出す
-    if ($('trendOf').selectedIndex === 0) trendKey = '';
+    // 選んでいないときは、描き直すたびに選び直す
+    if ($('trendOf').value === auto) trendKey = '';
   }
   const showNow = s => {
     $('now').innerHTML = s && !s.finished ? `<h2>実行中のテスト</h2><p>${esc(s.scenarioName)}</p>
