@@ -63,15 +63,22 @@ async function firstResponse(response) {
   return await request.response() || response;
 }
 
-// 取り出し式は負荷をかける側 (Java) の書き方なので、\Q…\E の引用を JavaScript 用に直す
-const jsRegex = expr => new RegExp(expr.replace(/\\Q([\s\S]*?)(\\E|$)/g, (all, text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+// 取り出し式は負荷をかける側 (Java) の書き方なので、先頭の (?i) などと \Q…\E の引用を JavaScript 用に直す
+const jsRegex = expr => {
+  const [, flags = '', body] = /^(?:\(\?([ims]+)\))?([\s\S]*)$/.exec(expr);
+  return new RegExp(body.replace(/\\Q([\s\S]*?)(\\E|$)/g, (all, text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), flags);
+};
+
+// $.a.b[0] や ['a'] の書き方は、点区切り a.b.0 にする（ScenarioClient.dotted と同じ）
+const dotted = expr => expr.trim().replace(/^\$/, '').replace(/\[\s*['"]([^'"\]]+)['"]\s*\]/g, '.$1')
+  .replace(/\[\s*(\d+)\s*\]/g, '.$1').replace(/^\./, '');
 
 function extract(step, body, headers, vars) {
   for (const e of step.extracts || []) {
     let value = null;
     if (e.type === 'header') value = headers[e.expr.toLowerCase()];
     else if (e.type === 'json') {
-      try { value = e.expr.split('.').reduce((node, key) => node?.[key], JSON.parse(body)); } catch { value = null; }
+      try { value = dotted(e.expr).split('.').reduce((node, key) => node?.[key], JSON.parse(body)); } catch { value = null; }
     } else value = jsRegex(e.expr).exec(body)?.[1];
     if (value == null) throw new Error('値を取り出せません: ' + e.name);
     vars[e.name] = String(value);

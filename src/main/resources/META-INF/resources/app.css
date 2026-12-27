@@ -155,3 +155,5 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .good,.bad{white-space:nowrap}
 @media (min-width:1200px){.dboard{grid-template-columns:minmax(0,1fr) 260px}}
 .dashMain .when{white-space:nowrap}
+/* hidden を付けた要素は、ほかの display 指定があっても出さない（印刷で全部出すタブは除く） */
+[hidden]:not(.pane){display:none!important}
