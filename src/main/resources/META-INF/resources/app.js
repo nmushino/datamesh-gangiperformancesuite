@@ -599,7 +599,7 @@ async function lastResult(s) {
   const baselines = await api(`/reports/${key}/baselines`);
   const base = baselines.length ? await api('/reports/' + encodeURIComponent(baselines[0].id)) : null;
   const worse = base ? changes(r, base).filter(c => c.state === 'worse').length : 0;
-  return `<a href="#report/${r.id}">${r.passed ? '✓ 合格' : '<span class="ng">✕ 不合格</span>'}（上限 ${r.comfortableUsers}人）</a>`
+  return `<a href="#report/${r.id}">${r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>'}（上限 ${r.comfortableUsers}人）</a>`
     + (worse ? `　<span class="bad">▼ 悪化 ${worse}件</span>` : '');
 }
 
@@ -988,7 +988,7 @@ async function reports() {
       `<input type="checkbox" class="pickReport" value="${r.id}" aria-label="${esc(reportName(r))} を選ぶ">`,
       `<a href="#report/${r.id}">${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}</a>`,
       `<span class="rowName"><input type="text" maxlength="100" data-name="${r.id}" value="${esc(r.title || '')}" placeholder="${esc(r.scenarioName)}" aria-label="レポート名"><button type="button" data-save="${r.id}">登録</button></span>`,
-      r.passed ? '✓ 合格' : '<span class="ng">✕ 不合格</span>', r.comfortableUsers + '人']))}` : '<p class="muted">まだありません。</p>'}</section>`;
+      r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>', r.comfortableUsers + '人']))}` : '<p class="muted">まだありません。</p>'}</section>`;
   if (!list.length) return;
   const picked = () => [...view.querySelectorAll('.pickReport:checked')].map(c => c.value);
   // 行のどこを押してもレポートを開く。選択の欄と、名前の入力・登録は除く
@@ -1035,6 +1035,7 @@ async function compare(pair) {
   view.innerHTML = `<div><h1>レポートの比較</h1></div><div class="actions" style="margin:0 0 12px"><a class="button" href="#reports">一覧に戻る</a></div>
     ${same ? '' : '<div class="alert">▲ シナリオか対象が違うレポートです。差は、内容の違いによる可能性があります。</div>'}
     ${compareHtml(r, base, changes(r, base), ['前', '後'])}`;
+  bindCharts(view);
 }
 
 /* レポート画面からの削除。名前は一覧で変える */

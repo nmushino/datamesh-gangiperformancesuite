@@ -115,3 +115,4 @@ header nav{flex:1;display:flex;flex-wrap:wrap;align-items:center}header nav a.ge
 header{column-gap:16px}header nav a{padding-left:10px;padding-right:10px}
 .legend i.dotted{height:0;border-top:2px dotted #2a78d6}.legend i.dashed{height:0;border-top:2px dashed #8a4b00}
 details.env summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:10px}details.env summary h2{margin:0}details.env summary::before{content:"▸"}details.env[open] summary::before{content:"▾"}
+.vchart{margin-top:24px}.vchart .plot{position:relative}.vchart svg{width:100%;touch-action:pan-y}.vchart .cursor line{stroke:#8593a0;stroke-width:1}.legend i.thick{height:8px}
