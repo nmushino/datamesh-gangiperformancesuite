@@ -117,11 +117,15 @@ public class KubeClient {
     }
 
     private JsonNode get(String clusterName, String path) throws IOException, InterruptedException {
+        return mapper.readTree(text(clusterName, path, "application/json"));
+    }
+
+    private String text(String clusterName, String path, String accept) throws IOException, InterruptedException {
         var cluster = cluster(clusterName);
         // CA を差し替えたら作り直す
         var http = clients.computeIfAbsent(clusterName + "\n" + cluster.ca(), n -> client(cluster.ca()));
         var request = HttpRequest.newBuilder(URI.create(cluster.url().replaceAll("/+$", "") + path))
-                .timeout(Duration.ofSeconds(10)).header("Accept", "application/json");
+                .timeout(Duration.ofSeconds(10)).header("Accept", accept);
         if (!cluster.token().isEmpty()) {
             request.header("Authorization", "Bearer " + cluster.token());
         }
@@ -134,7 +138,7 @@ public class KubeClient {
                 default -> "クラスタAPIが HTTP " + response.statusCode() + " を返しました";
             });
         }
-        return mapper.readTree(response.body());
+        return response.body();
     }
 
     private static HttpClient client(String ca) {
@@ -173,6 +177,13 @@ public class KubeClient {
         }
         if (t.role() == null || !t.role().matches("app|db|load|other")) {
             throw new IllegalArgumentException("役割は app / db / load / other です");
+        }
+        if (t.metricsPort() != null && (t.metricsPort() < 1 || t.metricsPort() > 65535)) {
+            throw new IllegalArgumentException("指標のポートは 1〜65535 です");
+        }
+        var path = t.metricsPath();
+        if (path != null && !path.isEmpty() && (!path.matches("(/[A-Za-z0-9_\\-.]+)+") || path.contains(".."))) {
+            throw new IllegalArgumentException("指標のパスは /q/metrics の形で指定してください");
         }
     }
 
@@ -227,8 +238,20 @@ public class KubeClient {
                 restarts += c.path("restartCount").asInt(0);
             }
             var used = usage.get(name);
+            QuarkusMetrics.Reading jvm = null;
+            String jvmError = null;
+            if (t.metricsPort() != null && phase.equals("Running") && name.matches("[a-z0-9.\\-]+")) {
+                // Pod ごとに読むため、クラスタAPI の Pod プロキシを使う
+                var path = t.metricsPath() == null || t.metricsPath().isEmpty() ? "/q/metrics" : t.metricsPath();
+                try {
+                    jvm = QuarkusMetrics.parse(text(t.cluster(), "/api/v1/namespaces/" + t.namespace() + "/pods/" + name
+                            + ":" + t.metricsPort() + "/proxy" + path, "text/plain"), System.nanoTime());
+                } catch (IOException | IllegalArgumentException e) {
+                    jvmError = "指標を取得できません: " + e.getMessage();
+                }
+            }
             pods.add(new Monitoring.Pod(name, phase, restarts, used == null ? null : used[0],
-                    used == null ? null : used[1], cpu, memory));
+                    used == null ? null : used[1], cpu, memory, jvm, jvmError));
         }
         return pods;
     }

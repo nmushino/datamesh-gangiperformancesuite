@@ -364,6 +364,8 @@ async function preview(id) {
     });
     $('watch').onclick = guard(async () => {
       if (!(await api('/record')).available) throw new Error('記録用ブラウザ（recorder コンテナ）に接続できないため、画面での実行は使えません');
+      // ボタンを押した印。開いた画面は、これがあれば「開始」を押さずに始める
+      localStorage.setItem('gangi.replay', JSON.stringify({id, row: r.row, at: Date.now()}));
       if (!window.open(`replay.html?id=${id}&row=${r.row}`, 'kaidan-replay', 'width=1320,height=940')) throw new Error('ポップアップが止められました。このサイトのポップアップを許可してください');
     });
     $('run').onclick = guard(async () => {
@@ -590,7 +592,10 @@ async function pods() {
     <div><label for="ns">プロジェクト</label><input id="ns"></div>
     <div><label for="kd">種類</label><select id="kd"><option>Deployment</option><option>StatefulSet</option><option value="label">ラベルで指定</option></select></div>
     <div><label for="nm">名前（ラベルは app=web の形）</label><input id="nm"></div>
-    <div><label for="rl">役割</label><select id="rl">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div></div>
+    <div><label for="rl">役割</label><select id="rl">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+    <div><label for="mp">指標のポート（Quarkus）</label><input id="mp" type="number" min="1" max="65535" placeholder="空欄は取得しない"></div>
+    <div><label for="mpath">指標のパス</label><input id="mpath" placeholder="/q/metrics"></div></div>
+    <p class="muted">ポートを入れると、ヒープ・GC・スレッド・サーバーの応答時間も記録します。対象に quarkus-micrometer-registry-prometheus が必要です。監視用の権限に pods/proxy の get も必要です。</p>
     <div class="actions"><button id="check">接続を確認</button><button class="primary" id="register">登録する</button></div></section>
   <section><h2>見つかったPod</h2><div id="found" class="muted">「接続を確認」で表示します。</div>
     <p class="muted">Pod は作り直すと名前が変わるため、Deployment などの単位で登録します。増えた Pod も監視します。</p></section></div>
@@ -622,14 +627,17 @@ async function pods() {
     await api('/disks/' + a.dataset.disk, {method: 'DELETE'});
     await pods();
   }));
-  const form = () => ({cluster: $('cl').value, namespace: $('ns').value.trim(), kind: $('kd').value, name: $('nm').value.trim(), role: $('rl').value});
+  const form = () => ({cluster: $('cl').value, namespace: $('ns').value.trim(), kind: $('kd').value, name: $('nm').value.trim(), role: $('rl').value,
+    metricsPort: $('mp').value === '' ? null : Number($('mp').value), metricsPath: $('mpath').value.trim()});
   const amount = (used, limit, unit) => `${used == null ? '—' : Math.round(used)} / ${limit == null ? '上限なし' : Math.round(limit)} ${unit}`;
   $('check').onclick = guard(async () => {
     $('found').textContent = '確認中…';
     try {
       const list = await api('/targets/check', {method: 'POST', body: form()});
-      $('found').innerHTML = list.length ? table(['Pod', '状態', 'CPU', 'メモリ'], list.map(p =>
-        [esc(p.name), esc(p.phase), amount(p.cpuMilli, p.cpuLimitMilli, 'm'), amount(p.memoryMiB, p.memoryLimitMiB, 'MiB')])) : 'Pod がありません。';
+      const jvm = form().metricsPort != null;
+      $('found').innerHTML = list.length ? table(['Pod', '状態', 'CPU', 'メモリ', ...(jvm ? ['ヒープ', 'スレッド'] : [])], list.map(p =>
+        [esc(p.name), esc(p.phase), amount(p.cpuMilli, p.cpuLimitMilli, 'm'), amount(p.memoryMiB, p.memoryLimitMiB, 'MiB'),
+          ...(jvm ? p.jvm ? [amount(p.jvm.heapMiB, p.jvm.heapMaxMiB, 'MiB'), p.jvm.threads ?? '—'] : [`<span class="ng">${esc(p.jvmError || '取得できません')}</span>`, '—'] : [])])) : 'Pod がありません。';
     } catch (e) { $('found').textContent = ''; throw e; }
   });
   $('register').onclick = guard(async () => { await api('/targets', {method: 'POST', body: form()}); await pods(); });
@@ -796,17 +804,24 @@ function planChart(levels, step, extra) {
 
 async function test(id) {
   const [list, targets] = await Promise.all([api('/scenarios'), api('/targets')]);
-  const disks = await api('/disks');
+  const [disks, hosts] = await Promise.all([api('/disks'), api('/hosts')]);
   if (!list.length) { view.innerHTML = '<section>先に<a href="#scenarios">シナリオ</a>を登録してください。</section>'; return; }
   const num = (label, key, value, step = 1) => `<div><label for="${key}">${label}</label><input id="${key}" type="number" min="0" step="${step}" value="${value}"></div>`;
+  // ドメインはカテゴリとして見出しにする（登録したドメインの表示名を添える）
+  const domainOf = s => hosts.find(h => covers(h.host, hostOf(s.baseUrl)))?.host || hostOf(s.baseUrl);
+  const domainName = host => { const h = hosts.find(x => x.host === host); return esc(host) + (h?.note ? `（${esc(h.note)}）` : ''); };
+  const groups = [...new Set(list.map(domainOf))].sort().map(host => [host, list.filter(s => domainOf(s) === host)]);
   view.innerHTML = `<div><h1>テスト実行</h1><div class="muted">段階的に人数を増やして、どこまで耐えられるかを調べます</div></div>
   <section><h2>シナリオ</h2><p class="muted">複数選ぶと、仮想ユーザーが繰り返すたびに、割合に応じてランダムに選んで実行します。</p>
-    <div class="scroll"><table class="mix"><thead><tr><th scope="col">選択</th><th scope="col">シナリオ</th><th scope="col">対象</th><th scope="col">ステップ</th><th scope="col">実行割合</th></tr></thead>
-    <tbody>${[...list].sort((x, y) => hostOf(x.baseUrl).localeCompare(hostOf(y.baseUrl))).map(s => `<tr>
-      <td><input type="checkbox" class="sc" id="sc-${s.id}" value="${s.id}" ${s.id === (list.some(x => x.id === id) ? id : list[0].id) ? 'checked' : ''}></td>
-      <td><label for="sc-${s.id}">${esc(s.name)}</label></td><td class="muted">${esc(s.baseUrl)}</td><td>${s.steps.length}</td>
-      <td><span class="share"><input type="number" class="weight" min="1" max="100" data-for="${s.id}" aria-label="${esc(s.name)}の実行割合">%</span></td></tr>`).join('')}</tbody></table></div>
+    <div class="actions" style="margin:0 0 12px"><button type="button" id="choose">ドメインとシナリオを選ぶ</button></div>
+    <p id="composite" class="composite" hidden></p>
+    <div class="scroll"><table class="mix"><thead><tr><th scope="col">シナリオ</th><th scope="col">対象</th><th scope="col">ステップ</th><th scope="col">実行割合</th><th scope="col">操作</th></tr></thead>
+    ${groups.map(([host, found]) => `<tbody data-host="${esc(host)}"><tr class="cat"><th scope="rowgroup" colspan="5">${domainName(host)}</th></tr>${found.map(s => `<tr>
+      <td><input type="checkbox" class="sc" value="${s.id}" ${s.id === id ? 'checked' : ''} hidden>${esc(s.name)}</td><td class="muted">${esc(s.baseUrl)}</td><td>${s.steps.length}</td>
+      <td><span class="share"><input type="number" class="weight" min="1" max="100" data-for="${s.id}" aria-label="${esc(s.name)}の実行割合">%</span></td>
+      <td><button type="button" class="unpick" data-id="${s.id}" aria-label="${esc(s.name)} を外す">外す</button></td></tr>`).join('')}</tbody>`).join('')}</table></div>
     <p id="mixNote" class="muted"></p></section>
+  <dialog id="pickDialog" class="wide" aria-label="ドメインとシナリオを選ぶ"></dialog>
   <section><h2>テストの種類</h2><div class="actions" style="margin:0">${Object.entries(TEST_KINDS).map(([k, v]) =>
     `<button type="button" data-kind="${k}">${v.label}</button>`).join('')}</div>
     <p class="muted" id="kindNote">選ぶと、下の設定が入ります。あとから変更できます。</p><div class="grid">
@@ -857,6 +872,7 @@ async function test(id) {
   const weight = scenario => view.querySelector(`.weight[data-for="${scenario}"]`);
   const mixNote = () => {
     const ids = picked(), total = ids.reduce((sum, s) => sum + Number(weight(s).value), 0);
+    view.querySelector('.mix').closest('.scroll').hidden = !ids.length;
     $('mixNote').innerHTML = !ids.length ? '<span class="ng">シナリオを選んでください</span>'
       : ids.length === 1 ? '' : total === 100 ? '割合の合計：100%' : `<span class="ng">割合の合計が ${total}% です。100% にしてください</span>`;
   };
@@ -868,15 +884,48 @@ async function test(id) {
       w.value = at < 0 ? '' : at === 0 ? 100 - even * (ids.length - 1) : even;
       // 1本だけなら 100% で固定
       w.disabled = at < 0 || ids.length < 2;
-      c.closest('tr').classList.toggle('on', at >= 0);
+      c.closest('tr').hidden = at < 0;
     });
+    // 選んだものが無いドメインは見出しも出さない。2つ以上のドメインなら複合シナリオ
+    const used = [...view.querySelectorAll('.mix tbody')].filter(body => {
+      body.hidden = !body.querySelector('.sc:checked');
+      return !body.hidden;
+    }).map(body => body.dataset.host);
+    $('composite').hidden = used.length < 2;
+    $('composite').innerHTML = `<strong>複合シナリオ</strong>　${used.length}ドメイン（${used.map(domainName).join('、')}）・${ids.length}シナリオを混ぜて実行します`;
     mixNote();
   };
-  view.querySelectorAll('.sc').forEach(c => c.onchange = share);
-  // 行のどこを押しても選べる
-  view.querySelectorAll('.mix tbody tr').forEach(row => row.onclick = e => {
-    if (!e.target.closest('input, label')) row.querySelector('.sc').click();
-  });
+  const setPicked = ids => {
+    view.querySelectorAll('.sc').forEach(c => c.checked = ids.includes(c.value));
+    share();
+  };
+  view.querySelectorAll('.unpick').forEach(b => b.onclick = () => setPicked(picked().filter(x => x !== b.dataset.id)));
+  // ポップアップでは、ドメインを切り替えても選んだものを覚えておき、「反映」でシナリオ欄に入れる
+  $('choose').onclick = () => {
+    const dialog = $('pickDialog'), draft = new Set(picked());
+    dialog.innerHTML = `<h2>ドメインとシナリオを選ぶ</h2>
+      <p class="muted">複数のドメインから選ぶと、複合シナリオになります。</p>
+      <div class="pickList">${hosts.map(h => {
+        const found = list.filter(s => domainOf(s) === h.host);
+        return `<fieldset><legend>${domainName(h.host)}　<span class="muted">${found.length}件</span></legend>${found.map(s => `<label class="check">
+          <input type="checkbox" value="${s.id}" ${draft.has(s.id) ? 'checked' : ''}>${esc(s.name)}
+          <span class="muted">${esc(s.baseUrl)}　${s.steps.length}ステップ</span></label>`).join('') || '<p class="muted">シナリオは、まだありません。<a href="#scenarios">シナリオを作る</a></p>'}</fieldset>`;
+      }).join('')}</div>
+      <p class="muted" role="status"></p>
+      <div class="actions"><button type="button" class="primary" id="pickOk">反映</button><button type="button" id="pickCancel">キャンセル</button></div>`;
+    const count = () => {
+      const chosen = list.filter(s => draft.has(s.id)), domains = new Set(chosen.map(domainOf));
+      dialog.querySelector('[role=status]').textContent = `選択中：${chosen.length}件` + (domains.size > 1 ? `（複合シナリオ：${domains.size}ドメイン）` : '');
+    };
+    dialog.querySelectorAll('.pickList input').forEach(c => c.onchange = () => {
+      c.checked ? draft.add(c.value) : draft.delete(c.value);
+      count();
+    });
+    $('pickCancel').onclick = () => dialog.close();
+    $('pickOk').onclick = () => { dialog.close(); setPicked([...draft]); };
+    count();
+    dialog.showModal();
+  };
   view.querySelectorAll('.weight').forEach(w => w.oninput = mixNote);
   share();
   const mode = () => view.querySelector('[name=mode]:checked').value;
@@ -1023,6 +1072,7 @@ async function running() {
       }))}<p class="muted">クラスタの監視値は数十秒おきに更新されます。CPU とメモリは Pod の平均です。</p></section>
       <div class="cols" style="margin-top:24px">${usageChart('CPU使用率の推移（上限比、%）', status.monitors, 'cpuAvg')}${usageChart('メモリ使用率の推移（上限比、%）', status.monitors, 'memoryAvg')}</div>`
       : '<section style="margin-top:24px"><h2>監視中のPod</h2><p class="muted">監視するPodがありません。「監視Pod」で登録し、テスト実行の画面で選ぶと、Pod数・CPU・メモリ・再起動を表示します。</p></section>'}
+      ${jvmResults(status.monitors)}
       ${diskResults({disks: status.disks})}
       ${Object.keys(status.errors).length ? `<section style="margin-top:24px"><h2>エラー</h2>${table(['内容', '件数'], Object.entries(status.errors).map(([k, v]) => [esc(k), v]))}</section>` : ''}
       ${status.finished ? `<div class="actions"><a class="button" href="#report/${status.id}">レポートを見る</a></div>` : ''}`;

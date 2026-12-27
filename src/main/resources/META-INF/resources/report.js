@@ -452,7 +452,8 @@ function reportHtml(r, actions = '', base = null) {
         ${r.durationSeconds < 120 ? '<p class="muted">監視値の更新は数十秒おきのため、短いテストでは負荷が値に反映されないことがあります。</p>' : ''}
         ${monitorTable(r)}</section>
         <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}
-        ${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>`) : ''}
+        ${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>
+        ${jvmResults(r.monitors)}`) : ''}
     ${pane('errors', `<section><h2>HTTPステータスの内訳</h2>${statuses.length ? table(['ステータス', '件数', '割合'], statuses.map(([k, v]) => [statusBadge(parseInt(k, 10), esc(k)), num(v), num(100 * v / requests) + '%'])) : '<p class="muted">このレポートには記録がありません。</p>'}</section>
       <section><h2>エラーの内容</h2>${Object.keys(r.errors).length ? table(['内容', '件数'], Object.entries(r.errors).map(([k, v]) => [esc(k), v])) : '<p class="muted">エラーはありません。</p>'}</section>`)}`;
 }
@@ -489,6 +490,19 @@ function productResults(r) {
     <p class="muted">到達時間は、送信してから確認できるまでの時間です（問い合わせは0.1〜1秒おきのため、その分の誤差があります）。${list.some(p => p.skipped) ? `同時に確認できる数を超えるなどで、${num(list.reduce((n, p) => n + p.skipped, 0))}件は確認していません。` : ''}</p></section>`;
 }
 
+/* Quarkus の指標。取得していないレポートには出さない */
+function jvmResults(monitors) {
+  const list = (monitors || []).filter(m => m.samples.some(s => s.heapMiB != null || s.threads != null));
+  if (!list.length) return '';
+  const peak = (m, key) => m.samples.reduce((top, s) => s[key] == null ? top : Math.max(top ?? 0, s[key]), null);
+  const show = (v, unit) => v == null ? '—' : num(v) + unit;
+  return `<section style="margin-top:24px"><h2>Quarkus の指標（最大）</h2>${table(['対象', 'ヒープ使用量', 'ヒープ使用率', 'GC停止の割合', 'スレッド', 'サーバーの件/秒', 'サーバーの平均応答'], list.map(m => [
+    esc(m.name), show(peak(m, 'heapMiB'), ' MiB'), show(peak(m, 'heapPercent'), '%'), show(peak(m, 'gcPercent'), '%'), show(peak(m, 'threads'), ''),
+    show(peak(m, 'serverRps'), ''), show(peak(m, 'serverMs'), ' ms')]))}
+    <p class="muted">ヒープ使用量は Pod の合計、ほかは一番高い Pod の値です。応答時間は対象のサーバーが測った値で、通信の時間を含みません。</p></section>
+    <div class="cols" style="margin-top:24px">${usageChart('ヒープ使用率（%、一番高いPod）', list, 'heapPercent')}${usageChart('GC停止の割合（%、一番高いPod）', list, 'gcPercent')}</div>`;
+}
+
 function monitorTable(r) {
   return table(['対象', '役割', 'Pod数（最大）', 'CPU（最大）', 'メモリ（最大）', '再起動', '状態'], r.monitors.map(m => [esc(m.name), roles[m.role], m.podsMax,
     percent(m.cpuMax, Math.max(0, ...m.samples.map(s => s.cpuMilli)), 'm'), percent(m.memoryMax, Math.max(0, ...m.samples.map(s => s.memoryMiB)), 'MiB'), m.restarts + '回', m.error ? `<span class="ng">${esc(m.error)}</span>`
@@ -499,7 +513,8 @@ function monitorTable(r) {
 function monitorResults(r) {
   if (!r.monitors.length) return '';
   return `<section><h2>監視Pod</h2>${monitorTable(r)}</section>
-    <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>`;
+    <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>
+    ${jvmResults(r.monitors)}`;
 }
 
 /* 負荷をかけていないドメインが、負荷中にどう変わったか */

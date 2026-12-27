@@ -13,6 +13,8 @@ final class PodMonitor {
         final Monitoring.Target target;
         final List<Monitoring.Sample> samples = new CopyOnWriteArrayList<>();
         final Map<String, int[]> restarts = new java.util.concurrent.ConcurrentHashMap<>();
+        /** 前回の指標。累計の値は差から求める。 */
+        final Map<String, QuarkusMetrics.Reading> readings = new HashMap<>();
         volatile String error;
 
         Series(Monitoring.Target target) {
@@ -60,14 +62,15 @@ final class PodMonitor {
         for (var s : series) {
             try {
                 var pods = kube.pods(s.target);
-                s.samples.add(sample(second, users, pods));
+                s.samples.add(sample(second, users, pods, s.readings));
                 for (var p : pods) {
                     // 開始後に現れた Pod の再起動は 0 からの増分として数える
                     var seen = s.restarts.computeIfAbsent(p.name(),
                             n -> new int[] { first ? p.restarts() : 0, p.restarts() });
                     seen[1] = p.restarts();
                 }
-                s.error = pods.isEmpty() ? "Pod がありません" : null;
+                s.error = pods.isEmpty() ? "Pod がありません"
+                        : pods.stream().map(Monitoring.Pod::jvmError).filter(e -> e != null).findFirst().orElse(null);
             } catch (InterruptedException e) {
                 throw e;
             } catch (Exception e) {
@@ -77,7 +80,8 @@ final class PodMonitor {
         first = false;
     }
 
-    static Monitoring.Sample sample(int second, int users, List<Monitoring.Pod> pods) {
+    static Monitoring.Sample sample(int second, int users, List<Monitoring.Pod> pods,
+            Map<String, QuarkusMetrics.Reading> previous) {
         var cpu = new ArrayList<Double>();
         var memory = new ArrayList<Double>();
         double cpuMilli = 0;
@@ -96,8 +100,58 @@ final class PodMonitor {
                 }
             }
         }
+        // Quarkus の指標。ヒープは合計、割合とスレッド数は一番高い Pod
+        var heapPercent = new ArrayList<Double>();
+        var gcPercent = new ArrayList<Double>();
+        var threads = new ArrayList<Double>();
+        Double heapMiB = null;
+        double requests = 0;
+        double requestSeconds = 0;
+        double rps = 0;
+        boolean served = false;
+        for (var p : pods) {
+            var now = p.jvm();
+            if (now == null) {
+                continue;
+            }
+            var before = previous.put(p.name(), now);
+            if (now.heapMiB() != null) {
+                heapMiB = (heapMiB == null ? 0 : heapMiB) + now.heapMiB();
+                if (now.heapMaxMiB() != null && now.heapMaxMiB() > 0) {
+                    heapPercent.add(100 * now.heapMiB() / now.heapMaxMiB());
+                }
+            }
+            if (now.threads() != null) {
+                threads.add(now.threads());
+            }
+            double seconds = before == null ? 0 : (now.atNanos() - before.atNanos()) / 1e9;
+            if (seconds <= 0) {
+                continue;
+            }
+            // 累計が減ったときは再起動したので、差を使わない
+            if (now.gcSeconds() != null) {
+                double spent = now.gcSeconds() - (before.gcSeconds() == null ? 0 : before.gcSeconds());
+                if (spent >= 0) {
+                    gcPercent.add(100 * spent / seconds);
+                }
+            }
+            if (now.requests() != null && before.requests() != null && now.requests() >= before.requests()) {
+                double count = now.requests() - before.requests();
+                served = true;
+                rps += count / seconds;
+                requests += count;
+                requestSeconds += (now.requestSeconds() == null ? 0 : now.requestSeconds())
+                        - (before.requestSeconds() == null ? 0 : before.requestSeconds());
+            }
+        }
         return new Monitoring.Sample(second, users, pods.size(), average(cpu), max(cpu), average(memory), max(memory),
-                Stats.round(cpuMilli), Stats.round(memoryMiB));
+                Stats.round(cpuMilli), Stats.round(memoryMiB), rounded(heapMiB), max(heapPercent), max(gcPercent),
+                max(threads), served ? rounded(rps) : null,
+                requests > 0 ? rounded(1000 * requestSeconds / requests) : null);
+    }
+
+    private static Double rounded(Double value) {
+        return value == null ? null : (Double) Stats.round(value);
     }
 
     private static Double average(List<Double> values) {

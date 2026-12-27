@@ -157,6 +157,12 @@ class KaidanTest {
                 .body("monitors[0].restarts", org.hamcrest.Matchers.is(1))
                 .body("cause", containsString("web のCPU不足が有力"));
         api().delete("/api/targets/" + targetId).then().statusCode(204);
+        var withMetrics = new java.util.HashMap<String, Object>(target);
+        withMetrics.put("metricsPort", 8080);
+        api().body(withMetrics).post("/api/targets/check").then().statusCode(200)
+                .body("[0].jvm.threads", org.hamcrest.Matchers.is(30.0f));
+        withMetrics.put("metricsPath", "/q/../secret");
+        api().body(withMetrics).post("/api/targets/check").then().statusCode(400);
         export(runId, "csv").body(containsString("users,seconds"));
         export(runId, "html").body(containsString("合格"));
         export(runId, "junit").body(containsString("failures=\"0\""));

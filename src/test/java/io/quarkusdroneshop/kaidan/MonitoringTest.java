@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class MonitoringTest {
     static Monitoring.Result result(String role, Double cpu, Double memory) {
-        var sample = new Monitoring.Sample(0, 1, 1, cpu, cpu, memory, memory, 0, 0);
+        var sample = new Monitoring.Sample(0, 1, 1, cpu, cpu, memory, memory, 0, 0, null, null, null, null, null, null);
         return new Monitoring.Result("1", "web", role, cpu, memory, 0, 1, null, List.of(sample));
     }
 
@@ -29,5 +29,40 @@ class MonitoringTest {
         assertTrue(Monitoring.cause(true, List.of(result("app", null, null))).contains("上限が無い"));
         assertTrue(Monitoring.cause(false, List.of(result("app", 20.0, 20.0))).contains("達していません"));
         assertTrue(Monitoring.loadSideBusy(List.of(result("load", 85.0, 10.0))));
+    }
+
+    @Test
+    void readsQuarkusMetricsAndTurnsTotalsIntoRates() {
+        var first = QuarkusMetrics.parse(metrics(1.0, 100, 2.0), 0);
+        var second = QuarkusMetrics.parse(metrics(2.0, 300, 6.0), 10_000_000_000L);
+        assertEquals(100, first.heapMiB(), 0.001);
+        assertEquals(400, first.heapMaxMiB(), 0.001);
+        var previous = new java.util.HashMap<String, QuarkusMetrics.Reading>();
+        PodMonitor.sample(0, 1, List.of(pod(first)), previous);
+        var sample = PodMonitor.sample(10, 1, List.of(pod(second)), previous);
+        assertEquals(25, sample.heapPercent(), 0.001);
+        assertEquals(10, sample.gcPercent(), 0.001);
+        assertEquals(20, sample.serverRps(), 0.001);
+        assertEquals(20, sample.serverMs(), 0.001);
+        assertEquals(30, sample.threads(), 0.001);
+    }
+
+    private static Monitoring.Pod pod(QuarkusMetrics.Reading jvm) {
+        return new Monitoring.Pod("web-1", "Running", 0, null, null, null, null, jvm, null);
+    }
+
+    private static String metrics(double gc, int requests, double seconds) {
+        return """
+                # TYPE jvm_memory_used_bytes gauge
+                jvm_memory_used_bytes{area="heap",id="G1 Eden Space",} 1.048576E8
+                jvm_memory_used_bytes{area="nonheap",id="Metaspace",} 5.0E7
+                jvm_memory_max_bytes{area="heap",id="G1 Eden Space",} -1.0
+                jvm_memory_max_bytes{area="heap",id="G1 Old Gen",} 4.194304E8
+                jvm_threads_live_threads 30.0
+                jvm_gc_pause_seconds_sum{action="end of minor GC",} %s
+                http_server_requests_seconds_count{uri="/order",} %d
+                http_server_requests_seconds_sum{uri="/order",} %s
+                http_server_requests_seconds_count{uri="/q/metrics",} 999
+                """.formatted(gc, requests, seconds);
     }
 }

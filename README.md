@@ -26,6 +26,23 @@
 
 取り出す値は regex、json（`data.items.0.id` か `$.data.items[0].id`）、header で指定します。XPath は使えません。
 
+## Quarkus の指標
+
+「監視Pod」で指標のポート（通常は 8080）を入れると、CPU とメモリに加えて、各 Pod の `/q/metrics` から
+ヒープ使用量、GC の停止、スレッド数、サーバー側の件数と応答時間を記録します。対象には
+`quarkus-micrometer-registry-prometheus` が必要です。クラスタ API の Pod プロキシを使うため、監視用のロールに
+`pods/proxy` の `get` を足します（`deploy/monitor-rbac.yaml`、`deploy/external-monitor.yaml`）。
+この権限は Pod のどのポートにも GET できるので、指標を使わないなら足さないでください。JMX は直接読みません。
+
+### 手元で試す
+
+`deploy/quarkus-demo.sh up` で、指標を公開するダミーの Quarkus アプリを同じ Pod に起動します。このアプリは
+クラスタ API の代わりも返すので、次のように登録すると試せます。
+
+1. 「設定」のクラスタに、名前 `demo`、API の URL `http://localhost:8091`、トークンは任意の文字（確認されません）を登録します。
+2. 「監視Pod」で、クラスタ `demo`、プロジェクト `demo`、Deployment `quarkus-demo`、指標のポート `8091` を登録します。
+3. 対象URL `http://localhost:8091`、パス `/work` のシナリオを実行します。
+
 ## シナリオの書き出しと取り込み
 
 シナリオの一覧かプレビューの「書き出し」で、JSON ファイルに保存できます。別の環境では、「シナリオ作成」の

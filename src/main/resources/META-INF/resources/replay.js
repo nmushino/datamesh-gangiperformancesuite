@@ -78,3 +78,12 @@ const stop = () => {
 };
 $('close').onclick = () => { stop(); window.close(); };
 window.addEventListener('pagehide', stop);
+
+// プレビューの「画面で実行」から開いたときは、そのまま始める。
+// リンクを開いただけや再読み込みで注文が送られないよう、ボタンを押した印は1回だけ使う
+const pressed = JSON.parse(localStorage.getItem('gangi.replay') || 'null');
+localStorage.removeItem('gangi.replay');
+if (pressed && pressed.id === query.get('id') && pressed.row === Number(query.get('row') || 0)
+    && Date.now() - pressed.at < 15000) {
+  $('start').click();
+}

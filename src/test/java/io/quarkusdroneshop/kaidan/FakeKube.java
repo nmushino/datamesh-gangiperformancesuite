@@ -63,6 +63,8 @@ public class FakeKube implements QuarkusTestResourceLifecycleManager {
             } else if (path.equals("/apis/metrics.k8s.io/v1beta1/namespaces/shop/pods")) {
                 body = "{\"items\":[{\"metadata\":{\"name\":\"web-1\"},\"containers\":[{\"usage\":"
                         + "{\"cpu\":\"475000000n\",\"memory\":\"262144Ki\"}}]}]}";
+            } else if (path.equals("/api/v1/namespaces/shop/pods/web-1:8080/proxy/q/metrics")) {
+                body = "jvm_memory_used_bytes{area=\"heap\"} 1.048576E8\njvm_threads_live_threads 30.0\n";
             } else {
                 status = 404;
                 body = "{}";

@@ -169,7 +169,7 @@ public class ApiResource {
             throw new IllegalArgumentException("登録されていないクラスタです: " + t.cluster());
         }
         var saved = new Monitoring.Target(UUID.randomUUID().toString(), t.cluster(), t.namespace(), t.kind(),
-                t.name().strip(), t.role());
+                t.name().strip(), t.role(), t.metricsPort(), t.metricsPath() == null ? "" : t.metricsPath().strip());
         store.put("targets", saved.id(), saved);
         return saved;
     }

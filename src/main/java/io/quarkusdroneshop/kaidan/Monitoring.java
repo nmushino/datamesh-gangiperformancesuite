@@ -8,18 +8,23 @@ public final class Monitoring {
     private Monitoring() {
     }
 
-    /** kind: Deployment / StatefulSet / label（name はラベルセレクタ）。role: app / db / load / other */
-    public record Target(String id, String cluster, String namespace, String kind, String name, String role) {
+    /**
+     * kind: Deployment / StatefulSet / label（name はラベルセレクタ）。role: app / db / load / other。
+     * metricsPort があれば、Pod の metricsPath（空なら /q/metrics）から Quarkus の指標も読む。
+     */
+    public record Target(String id, String cluster, String namespace, String kind, String name, String role,
+            Integer metricsPort, String metricsPath) {
     }
 
     /** 上限が無いコンテナがある場合、その Pod の上限は null。 */
     public record Pod(String name, String phase, int restarts, Double cpuMilli, Double memoryMiB,
-            Double cpuLimitMilli, Double memoryLimitMiB) {
+            Double cpuLimitMilli, Double memoryLimitMiB, QuarkusMetrics.Reading jvm, String jvmError) {
     }
 
     /** 1回分の値。Avg は Pod の平均、Max は一番高い Pod（上限に対する割合）。 */
     public record Sample(int second, int users, int pods, Double cpuAvg, Double cpuMax, Double memoryAvg,
-            Double memoryMax, double cpuMilli, double memoryMiB) {
+            Double memoryMax, double cpuMilli, double memoryMiB, Double heapMiB, Double heapPercent,
+            Double gcPercent, Double threads, Double serverRps, Double serverMs) {
     }
 
     public record Result(String id, String name, String role, Double cpuMax, Double memoryMax, int restarts,
@@ -28,6 +33,8 @@ public final class Monitoring {
 
     static final double HIGH = 90;
     static final double WARN = 80;
+    /** GC の停止が時間のこの割合を超えたら、ヒープ不足を疑う。 */
+    static final double GC_HIGH = 10;
 
     /** 負荷をかける側に余裕が無ければ、測定結果は参考値。 */
     static boolean loadSideBusy(List<Result> results) {
@@ -48,6 +55,11 @@ public final class Monitoring {
             }
             if (at(r.memoryMax(), HIGH)) {
                 found.add(r.name() + " のメモリ不足が有力（上限の" + Math.round(r.memoryMax()) + "%）");
+            }
+            var gc = r.samples().stream().map(Sample::gcPercent).filter(v -> v != null).max(Double::compare)
+                    .orElse(null);
+            if (at(gc, GC_HIGH)) {
+                found.add(r.name() + " の GC 停止が多く、ヒープ不足が疑われます（時間の" + Math.round(gc) + "%）");
             }
             if (r.restarts() > 0) {
                 found.add(r.name() + " がテスト中に" + r.restarts() + "回再起動しました");

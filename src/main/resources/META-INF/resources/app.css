@@ -75,7 +75,7 @@ details.data>summary{cursor:pointer}details.data>summary h2{display:inline;margi
 details.data{border:0;padding:0;margin:0}.rows .scroll{overflow:visible}
 .st{display:inline-block;padding:0 8px;border-radius:999px;font-weight:600;white-space:nowrap}.st-ok{color:#146c3c;background:#e3f5ea}.st-ng{color:#b0224a;background:#fbe7ec}.st-warn{color:#7a5b00;background:#ffec99}summary .st{white-space:normal}
 .allResults tr:has(.pick){cursor:pointer}.allResults tr:has(.pick):hover{background:#e6eefb}.allResults button.pick{border:0;background:none;padding:0;color:#1b57b8;white-space:nowrap}
-.mix tbody tr{cursor:pointer}.mix tbody tr:hover{background:#f4f7fb}.mix tbody tr.on{background:#e6eefb}.mix td{vertical-align:middle}.mix td:first-child,.mix th:first-child{width:48px;text-align:center}.mix td label{display:block;margin:0;font-weight:600;cursor:pointer}.mix input.sc{width:18px;height:18px;margin:0}.mix .share{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.mix input.weight{width:80px;margin:0;text-align:right}.mix input.weight:disabled{background:#f1f3f5;color:#69757f}
+.mix td{vertical-align:middle}.mix td:first-child{font-weight:600}.mix .share{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.mix input.weight{width:80px;margin:0;text-align:right}.mix input.weight:disabled{background:#f1f3f5;color:#69757f}
 .manualRow{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.manualRow label{margin:0}.manualRow input:not([type=checkbox]):not([type=radio]){width:140px}
 /* ステップの入力欄：ラベルが折り返しても、同じ行の入力欄は下端でそろえる */
 .stepRow{display:grid;gap:14px 16px;align-items:end;margin-top:12px}.stepRow.who{grid-template-columns:2fr 1fr 3fr}.stepRow.check5{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -157,3 +157,7 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .dashMain .when{white-space:nowrap}
 /* hidden を付けた要素は、ほかの display 指定があっても出さない（印刷で全部出すタブは除く） */
 [hidden]:not(.pane){display:none!important}
+.pickList{max-height:50vh;overflow:auto;margin:12px 0}
+.mix tr.cat th{width:auto;text-align:left;background:#eef1f4;font-weight:700;padding:8px 12px}
+.pickList fieldset{border:1px solid #d5dce3;border-radius:8px;margin:0 0 12px;padding:6px 12px 10px}.pickList legend{font-weight:700;padding:0 6px}
+.composite{margin:0 0 12px;padding:10px 14px;border-radius:8px;background:#e6eefb}
