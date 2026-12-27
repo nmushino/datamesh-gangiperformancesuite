@@ -138,14 +138,14 @@ a.stat{display:flex;flex-direction:column;background:#fff;border-radius:8px;padd
 #bellList li{border-top:1px solid #e1e6ea;padding:8px 0}#bellList li.unread{font-weight:700}
 header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:none;background:none}
 #bellList span{display:block;font-weight:400;font-size:12px}
-.dash{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:24px;align-items:start}
+.dboard{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:24px;align-items:start}
 .dashMain{display:flex;flex-direction:column;gap:24px;min-width:0}.dashMain>section,.dashGuide,.dashMain>.cols{margin:0}
 @media (max-width:1000px){.dashMain .stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .guide{display:flex;flex-direction:column;gap:12px;list-style:none;margin:0;padding:0}
 .guide li{display:flex;flex-direction:column;gap:6px;border:1px solid #d5dce3;border-radius:8px;padding:12px}
 .guide li.next{border:2px solid #2746a8;padding:11px}.guide p{margin:0}
 .guide .button{align-self:flex-start}
-@media (max-width:760px){.dash{grid-template-columns:minmax(0,1fr)}.dashGuide{order:-1}
+@media (max-width:760px){.dboard{grid-template-columns:minmax(0,1fr)}.dashGuide{order:-1}
 .guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px){.guide{grid-template-columns:1fr}}
 .trend svg{display:block;width:100%;height:auto;margin-top:12px}.trend .pt:hover .dot,.trend .pt:focus-visible .dot{stroke:#1f2933}
@@ -153,6 +153,4 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .dashMain>.cols>section{min-width:0;margin:0}.dashMain #trendOf{width:100%}
 @media (max-width:560px){.dashMain>.cols{grid-template-columns:minmax(0,1fr)}}
 .good,.bad{white-space:nowrap}
-/* ダッシュボードは画面の幅いっぱいに使う */
-main:has(.dash){max-width:none}
-@media (min-width:1200px){.dash{grid-template-columns:minmax(0,1fr) 260px}}
+@media (min-width:1200px){.dboard{grid-template-columns:minmax(0,1fr) 260px}}

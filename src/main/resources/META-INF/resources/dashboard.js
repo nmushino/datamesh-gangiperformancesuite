@@ -16,7 +16,7 @@ async function dashboard() {
   const diff = before ? latest.comfortableUsers - before.comfortableUsers : 0;
   const count = (label, value, href) => `<a class="stat" href="${href}"><span class="muted">${label}</span><span class="big">${value}</span></a>`;
   view.innerHTML = `<div><h1>ダッシュボード</h1></div>
-    <div class="dash"><div class="dashMain">
+    <div class="dboard"><div class="dashMain">
     <section id="now"></section>
     <div class="stats">${count('登録ドメイン', hosts.length, '#domains')}${count('シナリオ', scenarioList.length, '#scenarios')}${count('レポート', list.length, '#reports')}${count('定期実行', schedules.length, '#schedules')}</div>
     ${latest ? `<div class="cols">
