@@ -1070,7 +1070,7 @@ async function running() {
         return [esc(m.name), roles[m.role], s.pods ?? '—', percent(s.cpuAvg, s.cpuMilli, 'm'), percent(s.memoryAvg, s.memoryMiB, 'MiB'), m.restarts + '回',
           m.error ? `<span class="ng">${esc(m.error)}</span>` : busy ? '<span class="ng">▲ 逼迫</span>' : m.samples.length ? '取得中' : '取得待ち'];
       }))}<p class="muted">クラスタの監視値は数十秒おきに更新されます。使用率は Pod に設定した上限を 100% とした値で、Pod が複数あるときは平均です。</p></section>
-      <div class="usage" style="margin-top:24px">${usageChart('CPU使用率の推移（%）', status.monitors, 'cpuAvg')}${usageChart('メモリ使用率の推移（%）', status.monitors, 'memoryAvg')}</div>`
+      ${usageCharts(status.monitors)}`
       : '<section style="margin-top:24px"><h2>監視中のPod</h2><p class="muted">監視するPodがありません。「監視Pod」で登録し、テスト実行の画面で選ぶと、Pod数・CPU・メモリ・再起動を表示します。</p></section>'}
       ${jvmResults(status.monitors)}
       ${diskResults({disks: status.disks})}

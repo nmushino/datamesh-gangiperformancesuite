@@ -13,6 +13,7 @@ import com.sun.management.OperatingSystemMXBean;
 
 import io.smallrye.common.annotation.Blocking;
 
+import jakarta.inject.Singleton;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -22,9 +23,23 @@ import jakarta.ws.rs.core.MediaType;
  * 手元には Kubernetes が無いので、監視が読むクラスタ API の代わりを返す。
  * このアプリ自身を、プロジェクト demo の Deployment quarkus-demo（Pod 1つ）に見せる。
  */
+@Singleton
 @Path("/")
 public class FakeClusterResource {
     private static final Map<String, Object> METADATA = Map.of("name", "quarkus-demo-1");
+
+    private long measuredAt;
+    private long measuredMilli;
+
+    /** getProcessCpuLoad は前回からの値なので、続けて聞かれたら（監視対象が複数のとき）前の値を返す。 */
+    private synchronized long cpuMilli() {
+        if (System.nanoTime() - measuredAt > 1_000_000_000L) {
+            var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
+            measuredMilli = Math.round(Math.max(0, os.getProcessCpuLoad()) * os.getAvailableProcessors() * 1000);
+            measuredAt = System.nanoTime();
+        }
+        return measuredMilli;
+    }
 
     @GET
     @Path("/apis/apps/v1/namespaces/demo/deployments/quarkus-demo")
@@ -44,9 +59,8 @@ public class FakeClusterResource {
     @GET
     @Path("/apis/metrics.k8s.io/v1beta1/namespaces/demo/pods")
     public Map<String, Object> usage() {
-        var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
         var memory = ManagementFactory.getMemoryMXBean();
-        long milli = Math.round(Math.max(0, os.getProcessCpuLoad()) * os.getAvailableProcessors() * 1000);
+        long milli = cpuMilli();
         long kib = (memory.getHeapMemoryUsage().getCommitted() + memory.getNonHeapMemoryUsage().getCommitted()) / 1024;
         return Map.of("items", List.of(Map.of("metadata", METADATA,
                 "containers", List.of(Map.of("usage", Map.of("cpu", milli + "m", "memory", kib + "Ki"))))));
