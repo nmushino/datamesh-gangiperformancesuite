@@ -1,0 +1,129 @@
+package io.quarkusdroneshop.kaidan;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.IntSupplier;
+
+/** テスト中に、登録した対象を一定間隔で記録する。取得に失敗してもテストは止めない。 */
+final class PodMonitor {
+    private static final class Series {
+        final Monitoring.Target target;
+        final List<Monitoring.Sample> samples = new CopyOnWriteArrayList<>();
+        final Map<String, int[]> restarts = new java.util.concurrent.ConcurrentHashMap<>();
+        volatile String error;
+
+        Series(Monitoring.Target target) {
+            this.target = target;
+        }
+    }
+
+    private final KubeClient kube;
+    private final List<Series> series;
+    private final int intervalSeconds;
+    private Thread thread;
+    private boolean first = true;
+
+    PodMonitor(KubeClient kube, List<Monitoring.Target> targets, int intervalSeconds) {
+        this.kube = kube;
+        this.series = targets.stream().map(Series::new).toList();
+        this.intervalSeconds = Math.max(1, intervalSeconds);
+    }
+
+    void start(IntSupplier users) {
+        if (series.isEmpty()) {
+            return;
+        }
+        long started = System.nanoTime();
+        thread = Thread.ofVirtual().name("kaidan-monitor").start(() -> {
+            try {
+                while (!Thread.currentThread().isInterrupted()) {
+                    poll((int) ((System.nanoTime() - started) / 1_000_000_000L), users.getAsInt());
+                    Thread.sleep(intervalSeconds * 1000L);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    void stop() throws InterruptedException {
+        if (thread != null) {
+            thread.interrupt();
+            thread.join(5000);
+        }
+    }
+
+    private void poll(int second, int users) throws InterruptedException {
+        for (var s : series) {
+            try {
+                var pods = kube.pods(s.target);
+                s.samples.add(sample(second, users, pods));
+                for (var p : pods) {
+                    // 開始後に現れた Pod の再起動は 0 からの増分として数える
+                    var seen = s.restarts.computeIfAbsent(p.name(),
+                            n -> new int[] { first ? p.restarts() : 0, p.restarts() });
+                    seen[1] = p.restarts();
+                }
+                s.error = pods.isEmpty() ? "Pod がありません" : null;
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                s.error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+        }
+        first = false;
+    }
+
+    static Monitoring.Sample sample(int second, int users, List<Monitoring.Pod> pods) {
+        var cpu = new ArrayList<Double>();
+        var memory = new ArrayList<Double>();
+        double cpuMilli = 0;
+        double memoryMiB = 0;
+        for (var p : pods) {
+            if (p.cpuMilli() != null) {
+                cpuMilli += p.cpuMilli();
+                if (p.cpuLimitMilli() != null && p.cpuLimitMilli() > 0) {
+                    cpu.add(100 * p.cpuMilli() / p.cpuLimitMilli());
+                }
+            }
+            if (p.memoryMiB() != null) {
+                memoryMiB += p.memoryMiB();
+                if (p.memoryLimitMiB() != null && p.memoryLimitMiB() > 0) {
+                    memory.add(100 * p.memoryMiB() / p.memoryLimitMiB());
+                }
+            }
+        }
+        return new Monitoring.Sample(second, users, pods.size(), average(cpu), max(cpu), average(memory), max(memory),
+                Stats.round(cpuMilli), Stats.round(memoryMiB));
+    }
+
+    private static Double average(List<Double> values) {
+        return values.isEmpty() ? null
+                : (Double) Stats.round(values.stream().mapToDouble(Double::doubleValue).average().orElse(0));
+    }
+
+    private static Double max(List<Double> values) {
+        return values.isEmpty() ? null
+                : (Double) Stats.round(values.stream().mapToDouble(Double::doubleValue).max().orElse(0));
+    }
+
+    List<Monitoring.Result> results() {
+        return series.stream().map(s -> {
+            var t = s.target;
+            var samples = List.copyOf(s.samples);
+            var cpu = samples.stream().map(Monitoring.Sample::cpuMax).filter(v -> v != null)
+                    .max(Double::compare).orElse(null);
+            var memory = samples.stream().map(Monitoring.Sample::memoryMax).filter(v -> v != null)
+                    .max(Double::compare).orElse(null);
+            int restarts;
+            {
+                restarts = s.restarts.values().stream().mapToInt(v -> Math.max(0, v[1] - v[0])).sum();
+            }
+            return new Monitoring.Result(t.id(), t.name(), t.role(), cpu, memory, restarts,
+                    samples.stream().mapToInt(Monitoring.Sample::pods).max().orElse(0), s.error, samples);
+        }).toList();
+    }
+}

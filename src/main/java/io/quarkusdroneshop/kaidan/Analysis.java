@@ -1,0 +1,60 @@
+package io.quarkusdroneshop.kaidan;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+/** 合否と3つの限界値。段階増加の結果からの粗い値。 */
+public final class Analysis {
+    private Analysis() {
+    }
+
+    static boolean ok(double responseMs, double errorPercent, Model.RunConfig c) {
+        return responseMs <= c.goalP95Seconds() * 1000
+                && (errorPercent == 0 || errorPercent < c.maxErrorPercent());
+    }
+
+    static Model.Report report(String id, String name, String baseUrl, String startedAt, int duration,
+            Model.RunConfig config, String stopReason, double cpu, List<Model.Stage> stages,
+            List<Model.StepStat> steps, List<Model.Point> series, Map<String, Long> errors,
+            List<Monitoring.Result> monitors, LimitSearch.Result limit, Model.StepStat total, Map<String, Long> statuses,
+            List<Model.ScenarioStat> scenarios, List<Model.ProductStat> products,
+            List<Model.WatchStat> watches, Model.LagResult lag,
+            List<Model.DiskResult> disks,
+            long pageViews, List<Model.Trend> trends,
+            Model.Network network) {
+        var sorted = stages.stream().sorted(Comparator.comparingInt(Model.Stage::users)).toList();
+        int comfortable = 0;
+        for (var s : sorted) {
+            if (!s.ok()) {
+                // 同じ人数で不合格があれば、その人数は含めない
+                if (s.users() == comfortable) {
+                    comfortable = sorted.stream().filter(x -> x.users() < s.users())
+                            .mapToInt(Model.Stage::users).max().orElse(0);
+                }
+                break;
+            }
+            comfortable = s.users();
+        }
+        var peak = sorted.stream().max(Comparator.comparingDouble(Model.Stage::rps)).orElse(null);
+        int breaking = sorted.stream()
+                .filter(s -> s.errorPercent() > 0 && s.errorPercent() >= config.maxErrorPercent())
+                .mapToInt(Model.Stage::users).findFirst().orElse(0);
+        if (limit != null) {
+            // 限界探索では同じ付近を何度も測るので、探索の結果をそのまま使う
+            comfortable = limit.limit();
+        }
+        // データ到達の SLO を満たさないプロダクトがあれば、不合格
+        boolean passed = comfortable >= config.targetUsers() && comfortable > 0
+                && products.stream().allMatch(Model.ProductStat::passed)
+                && watches.stream().noneMatch(Model.WatchStat::degraded) && (lag == null || lag.passed()) && disks.stream().allMatch(Model.DiskResult::passed);
+        // 不合格の段があるか、人数を増やしても処理件数が伸びなくなった場合を「限界に到達」とする
+        int tested = sorted.stream().mapToInt(Model.Stage::users).max().orElse(0);
+        boolean limitReached = sorted.stream().anyMatch(s -> !s.ok())
+                || (peak != null && peak.users() < tested * 0.8);
+        var cause = monitors.isEmpty() ? null : Monitoring.cause(limitReached, monitors);
+        return new Model.Report(id, name, baseUrl, startedAt, duration, config, passed, stopReason, comfortable,
+                peak == null ? 0 : peak.rps(), peak == null ? 0 : peak.users(), breaking, cpu, stages, steps,
+                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, "", pageViews, trends, network);
+    }
+}

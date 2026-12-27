@@ -1,0 +1,529 @@
+/* 画面と HTML 書き出しで共通のレポート表示。書き出したファイルにも丸ごと埋め込む。 */
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* HTTP ステータスの色：2XX は緑、4XX・5XX は赤、それ以外（3XX、応答なしなど）は黄色 */
+const statusClass = code => code >= 200 && code < 300 ? 'st-ok' : code >= 400 ? 'st-ng' : 'st-warn';
+const statusBadge = (code, label = code) => `<span class="st ${statusClass(Number(code))}">${label || '—'}</span>`;
+const resultBadge = (ok, message = '') => ok ? '<span class="st st-ok">✓ 成功</span>' : `<span class="st st-ng">✕ ${esc(message || '失敗')}</span>`;
+const table = (heads, rows) => `<div class="scroll"><table><thead><tr>${heads.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead>
+  <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60))
+  + ':' + String(s % 60).padStart(2, '0');
+
+const roles = {app: 'アプリ', db: 'DB', load: '負荷をかける側', other: 'その他'};
+const COLORS = ['#1b57b8', '#c2510c', '#00755e', '#7b3fb5', '#b0224a', '#52606d'];
+// 上限が無いと割合を出せないので、使用量をそのまま見せる
+const percent = (v, used, unit) => v == null ? `<span class="muted">${used ? Math.round(used) + ' ' + unit + '（上限なし）' : '値なし'}</span>`
+  : `<span class="bar"><i class="${v >= 80 ? 'hot' : ''}" style="width:${Math.min(100, v)}%"></i></span>${Math.round(v)}%`;
+
+function usageChart(title, monitors, key) {
+  const shown = monitors.filter(m => m.samples.some(s => s[key] != null));
+  if (!shown.length) return '';
+  const end = Math.max(1, ...shown.flatMap(m => m.samples.map(s => s.second)));
+  const top = Math.max(100, ...shown.flatMap(m => m.samples.map(s => s[key] || 0)));
+  const x = t => 56 + 470 * t / end, y = v => 210 - 190 * v / top;
+  return `<section><h2>${title}</h2><svg viewBox="0 0 540 240" role="img" aria-label="${title}">
+    ${[0, .5, 1].map(f => `<line x1="56" x2="526" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e1e6ea"/>
+      <text x="48" y="${y(top * f) + 4}" text-anchor="end" font-size="13" fill="#52606d">${Math.round(top * f)}</text>`).join('')}
+    ${shown.map((m, i) => {
+      const points = m.samples.filter(s => s[key] != null);
+      return `<polyline fill="none" stroke="${COLORS[i % 6]}" stroke-width="2.5" points="${points.map(s => `${x(s.second)},${y(s[key])}`).join(' ')}"/>`
+        + points.map(s => `<circle cx="${x(s.second)}" cy="${y(s[key])}" r="2.5" fill="${COLORS[i % 6]}"/>`).join('');
+    }).join('')}
+    <text x="56" y="232" font-size="13" fill="#52606d">0:00</text>
+    <text x="526" y="232" text-anchor="end" font-size="13" fill="#52606d">${clock(end)}</text></svg>
+    <div class="legend">${shown.map((m, i) => `<span><i style="background:${COLORS[i % 6]}"></i>${esc(m.name)}</span>`).join('')}</div></section>`;
+}
+function comfortCard(r, card) {
+  const l = r.limit;
+  if (!l) return card('快適に使える上限', r.comfortableUsers + '人', '試した負荷レベルのうち目標内の最大人数');
+  if (!l.rounds.length) return card('快適に使える上限', '未測定', '測り終える前に停止しました');
+  const soak = l.soakPassed == null ? '' : l.soakPassed ? '　持続確認は目標内' : '　<span class="ng">持続確認は超過</span>';
+  if (l.reachedMax) return card('快適に使える上限', l.limit + '人以上', '最大人数まで目標内でした。最大を上げて測り直せます' + soak);
+  if (!l.limit) return card('快適に使える上限', '0人', '最小の刻みでも目標を超えました' + soak);
+  const count = l.rounds.length + '回の測定で' + l.low + '〜' + l.high + '人';
+  return card('快適に使える上限', '約' + l.limit + '人', (l.complete ? count : '途中で停止：' + count) + soak);
+}
+
+
+const num = v => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('ja-JP') : String(Math.round(v * 100) / 100);
+const sec = ms => ms == null ? '—' : (ms / 1000).toFixed(2);
+
+/*
+ * 時間の推移のグラフ。左の軸が値、右の軸がユーザー数。
+ * data は bindCharts が、マウスを乗せた位置の値を出すのに使う。
+ */
+const PLOT = {left: 46, right: 514, top: 24, bottom: 232, width: 560, height: 256};
+const USERS_COLOR = '#16325c';
+
+function sample(points) {
+  const step = Math.max(1, Math.ceil(points.length / 300));
+  return points.filter((_, i) => i % step === 0);
+}
+
+let chartSeq = 0;
+function timeChart(title, p, {lines, unit, goal, tips, count}) {
+  const {left, right, top, bottom, width, height} = PLOT;
+  const used = lines.filter(l => p.some(q => q[l.key] != null));
+  const value = (q, l) => (q[l.key] || 0) / (l.scale || 1);
+  // 目盛りは4等分。切りのよい値にする
+  const raw = (Math.max(goal || 0, ...used.flatMap(l => p.map(q => value(q, l)))) * 1.1 || 1) / 4;
+  const unitStep = 10 ** Math.floor(Math.log10(raw));
+  const max = 4 * unitStep * [1, 2, 2.5, 5, 10].find(m => m * unitStep >= raw);
+  const users = Math.ceil(Math.max(1, ...p.map(q => q.users)) * 1.1 / 4) * 4;
+  const x = i => left + (right - left) * i / Math.max(1, p.length - 1);
+  const y = v => bottom - (bottom - top) * v / max;
+  const uy = v => bottom - (bottom - top) * v / users;
+  const line = f => p.map((q, i) => `${x(i).toFixed(1)},${f(q).toFixed(1)}`).join(' ');
+  const id = 'fill' + ++chartSeq;
+  const ticks = p.length > 1 ? [0, 1, 2, 3, 4, 5].map(f => Math.round(f * (p.length - 1) / 5)) : [0];
+  const series = [...used.map(l => ({...l, ys: p.map(q => y(value(q, l)).toFixed(1))})),
+    {label: 'ユーザー数', color: USERS_COLOR, ys: p.map(q => uy(q.users).toFixed(1))}];
+  return `<section class="tchart" data-tips="${esc(JSON.stringify(tips))}"><h2>${title}</h2>${count ? `<p class="chart-count">${count}</p>` : ''}
+    <div class="plot"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${title}">
+      <defs>${used.map((l, n) => `<linearGradient id="${id}-${n}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${l.color}" stop-opacity=".45"/><stop offset="1" stop-color="${l.color}" stop-opacity=".12"/></linearGradient>`).join('')}</defs>
+      <text x="${left - 8}" y="11" text-anchor="end">${unit}</text><text x="${right + 8}" y="11">人</text>
+      ${[0, .25, .5, .75, 1].map(f => `<line class="grid-line" x1="${left}" x2="${right}" y1="${y(max * f)}" y2="${y(max * f)}"/>
+        <text x="${left - 8}" y="${y(max * f) + 4}" text-anchor="end">${num(max * f)}</text>
+        <text x="${right + 8}" y="${y(max * f) + 4}">${num(users * f)}</text>`).join('')}
+      ${ticks.map(i => `<line class="grid-line dot" x1="${x(i)}" x2="${x(i)}" y1="${top}" y2="${bottom}"/>`).join('')}
+      ${used.map((l, n) => l.fill ? `<polygon fill="url(#${id}-${n})" points="${x(0)},${bottom} ${line(q => y(value(q, l)))} ${x(p.length - 1)},${bottom}"/>` : '').join('')}
+      ${used.map(l => `<polyline fill="none" stroke="${l.color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${line(q => y(value(q, l)))}"/>`).join('')}
+      <polyline fill="none" stroke="${USERS_COLOR}" stroke-width="2.4" stroke-linejoin="round" points="${line(q => uy(q.users))}"/>
+      ${goal ? `<line class="goal" x1="${left}" x2="${right}" y1="${y(goal)}" y2="${y(goal)}"/>` : ''}
+      ${[...new Set(ticks)].map(i => `<text x="${x(i)}" y="${height - 6}" text-anchor="middle">${clock(p[i]?.second || 0)}</text>`).join('')}
+      <g class="cursor" hidden><line y1="${top}" y2="${bottom}"/>
+        ${series.map(l => `<circle class="halo" r="11" fill="${l.color}" data-ys="${l.ys.join(' ')}"/><circle r="4" fill="${l.color}" data-ys="${l.ys.join(' ')}"/>`).join('')}</g>
+    </svg></div>
+    <div class="legend">${series.map(l => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join('')}
+      ${goal ? `<span><i class="dash"></i>目標 ${num(goal)}${unit}</span>` : ''}</div></section>`;
+}
+
+/* 応答時間と処理件数を左右に並べる。マウスを乗せた時刻は、両方のグラフで示す */
+function loadCharts(points, {goal, pk, pn, requests, failed, runs, pageViews}) {
+  // 記録は1秒あたりの件数。間引いた点にも、そこまでの累計を持たせる
+  let sum = 0, last = 0;
+  const p = sample(points.map(q => {
+    sum += q.rps * Math.max(1, q.second - last);
+    last = q.second;
+    return {...q, sum: Math.round(sum)};
+  }));
+  if (!p.length) return '';
+  const seconds = v => v == null ? '—' : num(v / 1000) + '秒';
+  const tips = rows => p.map(q => [clock(q.second), rows(q)]);
+  const users = q => ['ユーザー数', q.users + '人', USERS_COLOR];
+  const response = [
+    {key: pk, label: `p${pn}`, color: '#5b8fe0', scale: 1000, fill: true}, {key: 'avgMs', label: '平均', color: '#1baf7a', scale: 1000},
+    {key: 'p50Ms', label: '中央値', color: '#7b4fc9', scale: 1000}, {key: 'p99Ms', label: 'p99', color: '#d98a00', scale: 1000}];
+  const through = [{key: 'rps', label: '処理件数', color: '#1baf7a', fill: true}, {key: 'errorRps', label: 'エラー', color: '#d03b3b', fill: true},
+    {key: 'pv', label: 'ページビュー', color: '#7b4fc9'}];
+  return `<div class="cols timeCharts">
+    ${timeChart('応答時間とユーザー数（秒）', p, {unit: '秒', goal, lines: response,
+      count: `トランザクション（リクエスト） ${num(requests)}件${runs ? `　シナリオ実行 ${num(runs)}回` : ''}`,
+      tips: tips(q => [...response.map(l => [l.label, seconds(q[l.key]), l.color]), ['件数', num(q.rps) + '件/秒', '#94a3b8'], ['累計', '約' + num(q.sum) + '件', '#94a3b8'], users(q)])})}
+    ${timeChart('処理件数・エラーとユーザー数（件/秒）', p, {unit: '件/秒', lines: through,
+      count: `合計 ${num(requests)}件${failed == null ? '' : `（成功 ${num(requests - failed)}件、失敗 ${num(failed)}件）`}${pageViews == null ? '' : `　ページビュー ${num(pageViews)}件`}`,
+      tips: tips(q => [['処理件数', num(q.rps) + '件/秒', '#1baf7a'], ['累計', '約' + num(q.sum) + '件', '#1baf7a'], ...(q.pv == null ? [] : [['ページビュー', num(q.pv) + '件/秒', '#7b4fc9']]), ['エラー', num(q.errorRps) + '件/秒', '#d03b3b'], ['エラー率', num(q.errorPercent) + '%', '#d03b3b'], users(q)])})}</div>`;
+}
+
+/* 実行中の画面は1秒ごとに描き直すので、マウスの位置を覚えておいて出し直す */
+let hovered = null;
+
+function bindCharts(root) {
+  root.querySelectorAll('.timeCharts').forEach(box => {
+    const charts = [...box.querySelectorAll('.tchart')].map(section => {
+      const plot = section.querySelector('.plot');
+      plot.insertAdjacentHTML('beforeend', '<div class="tip-box" hidden></div>');
+      return {plot, tips: JSON.parse(section.dataset.tips), cursor: plot.querySelector('.cursor'), tip: plot.querySelector('.tip-box')};
+    });
+    const hide = () => { hovered = null; charts.forEach(c => { c.cursor.setAttribute('hidden', ''); c.tip.hidden = true; }); };
+    charts.forEach((chart, n) => {
+      const svg = chart.plot.querySelector('svg');
+      svg.onpointerleave = hide;
+      svg.onpointermove = svg.onpointerdown = e => {
+        hovered = {n, clientX: e.clientX, clientY: e.clientY};
+        const rect = svg.getBoundingClientRect();
+        const last = chart.tips.length - 1;
+        const at = ((e.clientX - rect.left) / rect.width * PLOT.width - PLOT.left) / (PLOT.right - PLOT.left);
+        const i = Math.max(0, Math.min(last, Math.round(at * last)));
+        const x = PLOT.left + (PLOT.right - PLOT.left) * i / Math.max(1, last);
+        charts.forEach(other => {
+          other.cursor.removeAttribute('hidden');
+          const line = other.cursor.querySelector('line');
+          line.setAttribute('x1', x);
+          line.setAttribute('x2', x);
+          other.cursor.querySelectorAll('circle').forEach(c => { c.setAttribute('cx', x); c.setAttribute('cy', c.dataset.ys.split(' ')[i]); });
+          other.tip.hidden = other !== chart;
+        });
+        const [time, rows] = chart.tips[i];
+        chart.tip.innerHTML = `<strong>${time}</strong>${rows.map(([k, v, color]) => `<div><i style="background:${color}"></i><span>${k} : </span><b>${v}</b></div>`).join('')}`;
+        // マウスの近くに出す。右半分では左側に出し、下にはみ出さないようにする
+        const px = x / PLOT.width * rect.width;
+        chart.tip.style.left = (x > PLOT.width / 2 ? px - chart.tip.offsetWidth - 14 : px + 14) + 'px';
+        chart.tip.style.top = Math.max(0, Math.min(e.clientY - rect.top + 8, rect.height - chart.tip.offsetHeight)) + 'px';
+      };
+    });
+    const at = hovered && charts[hovered.n]?.plot.querySelector('svg');
+    if (at) {
+      const rect = at.getBoundingClientRect();
+      // スクロールでグラフから外れていれば、出さない
+      if (hovered.clientY >= rect.top && hovered.clientY <= rect.bottom) at.onpointermove(hovered);
+    }
+  });
+}
+
+/* カードの下に出す小さな推移。値は大きなグラフで読むので、形だけを示す */
+function spark(values) {
+  const list = sample(values.filter(v => v != null).map(Number));
+  if (list.length < 2) return '';
+  const top = Math.max(...list) || 1;
+  const points = list.map((v, i) => `${(100 * i / (list.length - 1)).toFixed(1)},${(30 - 28 * v / top).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,32 ${points} 100,32"/><polyline points="${points}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+/* 1秒ごとの件数から、累計の推移を作る */
+function cumulative(series, value) {
+  let sum = 0, last = 0;
+  return series.map(p => {
+    sum += (value(p) || 0) * Math.max(1, p.second - last);
+    last = p.second;
+    return sum;
+  });
+}
+
+function kpi(label, value, unit, tone, trend) {
+  return `<div class="kpi ${tone || ''}"><div>${label}</div><strong>${value}<small>${unit}</small></strong>${trend ? spark(trend) : ''}</div>`;
+}
+
+/* 人数を変えない10分以上の試験で、Pod あたりのメモリが前半・中盤・後半と増え続けていたら知らせる */
+function memoryGrowth(r) {
+  if (r.config.startUsers !== r.config.maxUsers || r.durationSeconds < 600) return [];
+  return r.monitors.flatMap(m => {
+    // 始まった直後は、準備で増えるので除く
+    const samples = m.samples.filter(s => s.second >= r.durationSeconds * 0.1 && s.pods > 0 && s.memoryMiB > 0);
+    if (samples.length < 12) return [];
+    const third = Math.floor(samples.length / 3);
+    const mean = (list, f) => list.reduce((n, s) => n + f(s), 0) / list.length;
+    const parts = [samples.slice(0, third), samples.slice(third, -third), samples.slice(-third)];
+    const [first, middle, last] = parts.map(p => mean(p, s => s.memoryMiB / s.pods));
+    if (!(last > first * 1.1 && middle > first && last > middle)) return [];
+    const hours = (mean(parts[2], s => s.second) - mean(parts[0], s => s.second)) / 3600;
+    return [`${m.name} のメモリが増え続けています（Pod あたり ${Math.round(first)} → ${Math.round(last)} MiB、1時間あたり約 ${Math.round((last - first) / hours)} MiB）`];
+  });
+}
+
+/* 前回より 10% を超えて悪くなったら「悪化」とする */
+const TOLERANCE = 0.1;
+
+function changes(r, base) {
+  const rows = [];
+  // higherIsBetter: 大きいほど良い値。floor: これより小さい差は測定の揺れとみなす
+  const add = (label, before, now, unit, higherIsBetter, floor) => {
+    if (before == null || now == null) return;
+    const diff = now - before, worse = higherIsBetter ? -diff : diff;
+    const limit = Math.max(floor, Math.abs(before) * TOLERANCE);
+    rows.push({label, before, now, unit, diff, state: worse > limit ? 'worse' : -worse > limit ? 'better' : 'same'});
+  };
+  add('快適に使える上限', base.comfortableUsers, r.comfortableUsers, '人', true, 0);
+  add('処理能力の上限', base.peakRps, r.peakRps, '件/秒', true, 1);
+  add('エラー率（全体）', base.total?.errorPercent, r.total?.errorPercent, '%', false, 1);
+  // 応答時間は、同じ人数の負荷レベルどうしを比べる
+  const n = comparedPercentile(r, base), key = `p${n}Ms`;
+  const stage = (report, users) => report.stages.find(s => s.users === users);
+  [...new Set(r.stages.map(s => s.users))].sort((a, b) => a - b).forEach(users => {
+    const before = stage(base, users), now = stage(r, users);
+    if (before && now) add(`p${n} 応答時間（${users}人）`, before[key] / 1000, now[key] / 1000, '秒', false, 0.05);
+  });
+  return rows;
+}
+
+/* 付けた名前があれば、シナリオ名の代わりに出す */
+const reportName = r => r.title || r.scenarioName;
+
+/* 合否に使う値。指定が無い以前のレポートは p95 */
+const percentileOf = c => c.percentile === 90 ? 90 : 95;
+/* 比べる値は今回の指定に合わせる。以前のレポートに p90 が無ければ p95 */
+const comparedPercentile = (r, base) =>
+  percentileOf(r.config) === 90 && [...r.stages, ...base.stages].every(s => s.p90Ms != null) ? 90 : 95;
+
+/* 横軸を人数にして、今回と前回を重ねる */
+function versus(title, r, base, key, unit, scale, names = ['前回', '今回']) {
+  const series = [{label: names[1], color: '#c2510c', report: r}, {label: names[0], color: '#8593a0', report: base}]
+    .map(s => ({...s, points: [...s.report.stages].sort((a, b) => a.users - b.users).map(q => [q.users, q[key] / scale])}));
+  const all = series.flatMap(s => s.points);
+  if (!all.length) return '';
+  const right = Math.max(...all.map(q => q[0])), top = Math.max(...all.map(q => q[1])) * 1.1 || 1;
+  const x = u => 56 + 470 * u / right, y = v => 210 - 190 * v / top;
+  return `<section><h2>${title}</h2><svg viewBox="0 0 540 240" role="img" aria-label="${title}">
+    ${[0, .5, 1].map(f => `<line x1="56" x2="526" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e1e6ea"/>
+      <text x="48" y="${y(top * f) + 4}" text-anchor="end" font-size="13" fill="#52606d">${num(top * f)}</text>`).join('')}
+    ${series.map(s => `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" points="${s.points.map(q => `${x(q[0])},${y(q[1])}`).join(' ')}"/>`
+      + s.points.map(q => `<circle cx="${x(q[0])}" cy="${y(q[1])}" r="3.5" fill="${s.color}"><title>${s.label} ${q[0]}人: ${num(q[1])}${unit}</title></circle>`).join('')).join('')}
+    <text x="56" y="232" font-size="13" fill="#52606d">0人</text>
+    <text x="526" y="232" text-anchor="end" font-size="13" fill="#52606d">${right}人</text></svg>
+    <div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}</div></section>`;
+}
+
+function compareHtml(r, base, rows, names = ['前回', '今回']) {
+  const a = r.config, b = base.config;
+  const differs = ['startUsers', 'maxUsers', 'stepSeconds', 'seed', 'goalP95Seconds', 'maxErrorPercent'].some(k => a[k] !== b[k]) || percentileOf(a) !== percentileOf(b);
+  const mark = {worse: '<span class="bad">▼ 悪化</span>', better: '<span class="good">▲ 改善</span>', same: '変化なし'};
+  return `<section><h2>${names[0] === '前回' ? '前回との比較' : '比較の結果'}</h2>
+    <p class="muted">${names[0]}: ${esc(reportName(base))}（${esc(new Date(base.startedAt).toLocaleString('ja-JP'))}）${names[0] === '前回' ? '' : `、${names[1]}: ${esc(reportName(r))}（${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}）`}。10% を超える差を「悪化」「改善」とします。${differs
+      ? '<span class="ng">試験の条件が違うため、差は条件の違いによる可能性があります。</span>' : ''}</p>
+    ${table(['項目', names[0], names[1], '差', '判定'], rows.map(c => [c.label, num(c.before) + c.unit, num(c.now) + c.unit,
+      (c.diff > 0 ? '+' : '') + num(c.diff) + c.unit, mark[c.state]]))}
+    <p class="muted">1回ずつの比較には測定の揺れが含まれます。悪化が出たら、同じ条件でもう一度実行して確かめてください。</p></section>
+    <div class="cols">${versus(`p${comparedPercentile(r, base)} 応答時間（秒）`, r, base, `p${comparedPercentile(r, base)}Ms`, '秒', 1000, names)}${versus('処理件数（件/秒）', r, base, 'rps', '件/秒', 1, names)}</div>`;
+}
+
+function reportHtml(r, actions = '', base = null) {
+  const rows = base ? changes(r, base) : [];
+  const worse = rows.filter(c => c.state === 'worse').length;
+  const c = r.config, t = r.total;
+  const pn = percentileOf(c), pk = `p${pn}Ms`;
+  const requests = t ? t.requests : r.steps.reduce((n, s) => n + s.requests, 0);
+  const failed = t ? t.errors : null;
+  const errorPercent = t ? t.errorPercent : null;
+  const card = (label, value, note) => `<div><div class="muted">${label}</div><div class="big">${value}</div><div class="muted">${note}</div></div>`;
+  const total = clock(r.durationSeconds);
+  const cell = (ms, goal) => ms == null ? '—' : `<span class="${ms <= (goal || c.goalP95Seconds) * 1000 ? 'good' : 'bad'}">${sec(ms)}</span>`;
+  const growth = memoryGrowth(r);
+  const statRow = s => [esc(s.name), num(s.requests), sec(s.avgMs), sec(s.minMs), sec(s.p50Ms), pn === 90 ? cell(s.p90Ms, s.goalSeconds) : sec(s.p90Ms), pn === 95 ? cell(s.p95Ms, s.goalSeconds) : sec(s.p95Ms), s.goalSeconds ? s.goalSeconds : c.goalP95Seconds, sec(s.p99Ms), sec(s.maxMs),
+    `<span class="${s.errorPercent < c.maxErrorPercent ? '' : 'bad'}">${s.errorPercent}%</span>`, num(s.rps)];
+  const points = r.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100}));
+  const statuses = Object.entries(r.statuses || {}).sort();
+  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(r.monitors.length ? [['pods', 'Pod・原因']] : []), ['errors', 'エラー']];
+  const pane = (id, html) => `<div class="pane" data-pane="${id}" ${id === 'summary' ? '' : 'hidden'}>${html}</div>`;
+  // 応答時間の超過は、エラー率とは別に数える
+  const slow = Math.min(...r.stages.filter(s => s[pk] > c.goalP95Seconds * 1000).map(s => s.users), Infinity);
+  return `<div class="report-head"><div><h1>負荷レポート</h1><div>${esc(reportName(r))}　${esc(r.baseUrl)}</div></div>
+      <span class="verdict ${r.passed ? 'pass' : 'fail'}">${r.passed ? '✓ 合格' : '✕ 不合格'}　目標 ${c.targetUsers}人</span></div>
+    ${actions ? `<div class="actions" style="margin:0">${actions}</div>` : ''}
+    ${worse ? `<div class="alert">▼ 比較対象より悪化した項目が ${worse}件あります。「比較」を確認してください。</div>` : ''}
+    ${(r.products || []).some(p => !p.passed) ? '<div class="alert">▲ データの到達目標（SLO）を満たしていません。「サマリー」を確認してください。</div>' : ''}
+    ${(r.watches || []).some(w => w.degraded) ? '<div class="alert">▲ 他ドメインに影響が出ています。「サマリー」を確認してください。</div>' : ''}
+    ${r.lag && !r.lag.passed ? '<div class="alert">▲ コンシューマーラグが上限を超えたか、取得できませんでした。</div>' : ''}
+    ${(r.disks || []).some(d => !d.passed) ? '<div class="alert">▲ ディスクの使用率が上限を超えたか、取得できませんでした。</div>' : ''}
+    ${growth.map(g => `<div class="alert">▲ ${esc(g)}</div>`).join('')}
+    <div class="kpis">
+      ${kpi('最大ユーザー数', Math.max(0, ...r.series.map(p => p.users)), '人', '', r.series.map(p => p.users))}
+      ${kpi('総リクエスト', num(requests), '件', '', cumulative(r.series, p => p.rps))}
+      ${r.pageViews == null ? '' : kpi('ページビュー', num(r.pageViews), '件', '', cumulative(r.series, p => p.pv))}
+      ${kpi('平均処理件数', num(t ? t.rps : null), '件/秒', '', r.series.map(p => p.rps))}
+      ${kpi('失敗', failed == null ? '—' : num(failed), failed == null ? '' : `件（${errorPercent}%）`, failed == null ? '' : errorPercent < c.maxErrorPercent ? 'good' : 'bad', points.map(p => p.errorRps))}
+      ${kpi('平均応答時間（全体）', sec(t?.avgMs), '秒', '', r.series.map(p => p.avgMs))}
+      ${kpi(`p${pn} 応答時間（全体）`, sec(t?.[pk]), '秒', t?.[pk] != null ? (t[pk] <= c.goalP95Seconds * 1000 ? 'good' : 'bad') : '', r.series.map(p => p[pk]))}
+    </div>
+    <div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === 'summary'}">${label}</button>`).join('')}</div>
+    ${pane('summary', `<section><h2>判定</h2><p class="muted">判定は負荷レベル（同じ人数で流した区間）ごとに行います。上の数値は、超過した区間も含むテスト全体の値です。</p><div class="grid">
+        ${comfortCard(r, card)}
+        ${card('処理能力の上限', r.peakRps + '件/秒', r.peakRpsUsers + '人のときが最大')}
+        ${card('応答時間が目標を超える人数', slow < Infinity ? slow + '人' : '到達せず', `p${pn} が ${c.goalP95Seconds}秒を超えた最小の人数`)}
+        ${card('エラーが出始める人数', r.breakUsers ? r.breakUsers + '人' : '到達せず', `エラー率が ${c.maxErrorPercent}% 以上になった人数`)}</div>
+        <p class="muted">${r.limit ? 'このシナリオ、データ量、Pod構成での値です。' : '段階増加で試した人数から求めた評価値です。'}負荷をかける側の最大CPUは ${r.generatorCpuPercent}% です。
+        ${r.generatorCpuPercent > 80 || r.monitors.some(m => m.role === 'load' && (m.cpuMax >= 80 || m.memoryMax >= 90)) ? '<span class="ng">負荷をかける側に余裕がないため、結果は参考値です。</span>' : ''}</p></section>
+      ${networkCheck(r)}
+      ${lagResults(r)}
+      ${watchResults(r)}
+      ${monitorResults(r)}
+      ${diskResults(r)}
+      ${trendResults(r)}
+      ${loadCharts(points, {goal: c.goalP95Seconds, pk, pn, requests, failed, pageViews: r.pageViews, runs: (r.scenarios || []).reduce((n, s) => n + s.runs, 0)})}
+      ${scenarioResults(r)}
+      ${productResults(r)}
+      <section><h2>実行の条件</h2>${table(['項目', '内容'], [
+        ['開始', esc(new Date(r.startedAt).toLocaleString('ja-JP'))], ['所要時間', total], ['終了理由', esc(r.stopReason)],
+        ['増やし方', c.mode === 'limit' ? `限界探索（${c.startUsers}〜${c.maxUsers}人）` : `${c.startUsers}人から${c.maxUsers}人まで、${c.minIncrement}〜${c.maxIncrement}人ずつ ${c.stepSeconds}秒ごと`],
+        ...(c.maxSeconds ? [['完了時間の指定', clock(c.maxSeconds) + ' 以内']] : []),
+        ['シンキング時間', c.thinking === false ? '入れない' : '入れる'],
+        ['合格の基準', `p${pn} が ${r.steps.some(s => s.goalSeconds) ? 'ステップごとの目標（「リクエスト別」に表示）' : c.goalP95Seconds + '秒'}以下、エラー率が ${c.maxErrorPercent}% 未満`]])}</section>`)}
+    ${base ? pane('compare', compareHtml(r, base, rows, ['比較対象', 'このレポート'])) : ''}
+    ${pane('requests', `<section><h2>リクエスト別の統計（秒）</h2>
+        ${t ? table(['リクエスト', '件数', '平均', '最小', '中央値', 'p90', 'p95', '目標', 'p99', '最大', 'エラー率', '件/秒'], [...r.steps.map(statRow), statRow(t)])
+          : table(['ステップ', 'リクエスト', '平均', 'p95', 'エラー率'], r.steps.map(s => [esc(s.name), s.requests, sec(s.avgMs), sec(s.p95Ms), s.errorPercent + '%']))}
+        <p class="muted">準備の時間も含む全体の値です。p${pn} の緑は目標内、赤は超過です。</p></section>`)}
+    ${pane('stages', `<section><h2>負荷レベルごとの結果</h2>${table([...(r.limit ? ['区分'] : []), 'ユーザー', '秒', 'リクエスト', '件/秒', '平均', `p${pn}`, 'エラー率', '判定'], r.stages.map(s => [
+        ...(r.limit ? [esc(s.phase)] : []), s.users + '人', Math.round(s.seconds), num(s.requests), s.rps, sec(s.avgMs) + '秒', sec(s[pk]) + '秒',
+        s.errorPercent + '%', s.ok ? '<span class="good">目標内</span>' : `<span class="bad">▲ 超過</span>${s.over ? `<div class="muted">${esc(s.over)}</div>` : ''}`]))}</section>`)}
+    ${r.monitors.length ? pane('pods', `<section><h2>限界の原因</h2><p>${esc(r.cause)}</p>
+        ${r.durationSeconds < 120 ? '<p class="muted">監視値の更新は数十秒おきのため、短いテストでは負荷が値に反映されないことがあります。</p>' : ''}
+        ${monitorTable(r)}</section>
+        <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}
+        ${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>`) : ''}
+    ${pane('errors', `<section><h2>HTTPステータスの内訳</h2>${statuses.length ? table(['ステータス', '件数', '割合'], statuses.map(([k, v]) => [statusBadge(parseInt(k, 10), esc(k)), num(v), num(100 * v / requests) + '%'])) : '<p class="muted">このレポートには記録がありません。</p>'}</section>
+      <section><h2>エラーの内容</h2>${Object.keys(r.errors).length ? table(['内容', '件数'], Object.entries(r.errors).map(([k, v]) => [esc(k), v])) : '<p class="muted">エラーはありません。</p>'}</section>`)}`;
+}
+
+/* 混ぜて実行したシナリオの、実行割合と結果 */
+function scenarioResults(r) {
+  const list = r.scenarios || [];
+  if (!list.length) return '';
+  const total = list.reduce((n, s) => n + s.runs, 0);
+  const share = v => total ? Math.round(1000 * v / total) / 10 : 0;
+  return `<section><h2>シナリオの結果割合</h2>${table(['シナリオ', '指定した割合', '実行回数', '実際の割合', '成功', '失敗', '成功率'], list.map(s => [
+    esc(s.name), s.weight + '%', num(s.runs),
+    `<span class="share-cell"><span class="bar" aria-hidden="true"><span style="width:${share(s.runs)}%"></span></span>${share(s.runs)}%</span>`,
+    `<span class="good">${num(s.runs - s.failed)}</span>`, s.failed ? `<span class="bad">${num(s.failed)}</span>` : '0',
+    s.runs ? Math.round(1000 * (s.runs - s.failed) / s.runs) / 10 + '%' : '—']))}
+    <p class="muted">実行回数は、シナリオを最後まで実行したか、失敗で打ち切った回数です。テスト終了の時点で途中だった分は含みません。</p></section>`;
+}
+
+/* データプロダクトごとの到達の結果と SLO の判定 */
+function productResults(r) {
+  const list = r.products || [];
+  if (!list.length) return '';
+  const judged = (value, ok) => `<span class="${ok ? 'good' : 'bad'}">${value}</span>`;
+  return `<section><h2>データの到達目標（SLO）</h2><p class="muted">送ったデータが、時間内に漏れなく届いたかを判定します。</p>${table(['データプロダクト', '判定', '到達時間 p95', '到達時間 p50 / 最大', '到達 / 確認', '欠落', '重複'], list.map(p => [
+    esc(p.name), p.passed ? '<span class="st st-ok">✓ 達成</span>' : '<span class="st st-ng">✕ 未達</span>',
+    p.arrived ? judged(sec(p.p95Ms) + '秒', p.p95Ms <= p.sloSeconds * 1000) + `<div class="muted">基準 ${p.sloSeconds}秒</div>` : '—',
+    p.arrived ? `${sec(p.p50Ms)}秒 / ${sec(p.maxMs)}秒` : '—', `${num(p.arrived)} / ${num(p.checked)}`,
+    judged(`${num(p.lost)}件（${p.lostPercent}%）`, p.lostPercent <= p.maxLostPercent) + `<div class="muted">基準 ${p.maxLostPercent}%</div>`,
+    p.noDuplicates ? judged(num(p.duplicates) + '件', !p.duplicates) : num(p.duplicates) + '件']))}
+    ${list.filter(p => p.hops.length).map(p => `<h3>${esc(p.name)}：地点ごとの到達時間</h3>${table(['地点', '届いた件数', '送信から p50', '送信から p95', '直前の地点から p95'], p.hops.map(h => [
+      esc(h.name), num(h.arrived), h.arrived ? sec(h.p50Ms) + '秒' : '—', h.arrived ? sec(h.p95Ms) + '秒' : '—',
+      h.arrived ? (h.segmentP95Ms === Math.max(...p.hops.map(x => x.segmentP95Ms)) ? `<span class="bad">${sec(h.segmentP95Ms)}秒（最も遅い区間）</span>` : sec(h.segmentP95Ms) + '秒') : '—']))}`).join('')}
+    ${list.filter(p => p.contract).map(p => `<p><b>${esc(p.name)} の契約</b>　${p.violations ? `<span class="st st-ng">✕ 違反 ${num(p.violations)} / ${num(p.validated)}件</span> <span class="muted">${esc(p.samples.join('、'))}</span>` : `<span class="st st-ok">✓ 違反なし（${num(p.validated)}件）</span>`}</p>`).join('')}
+    <p class="muted">到達時間は、送信してから確認できるまでの時間です（問い合わせは0.1〜1秒おきのため、その分の誤差があります）。${list.some(p => p.skipped) ? `同時に確認できる数を超えるなどで、${num(list.reduce((n, p) => n + p.skipped, 0))}件は確認していません。` : ''}</p></section>`;
+}
+
+function monitorTable(r) {
+  return table(['対象', '役割', 'Pod数（最大）', 'CPU（最大）', 'メモリ（最大）', '再起動', '状態'], r.monitors.map(m => [esc(m.name), roles[m.role], m.podsMax,
+    percent(m.cpuMax, Math.max(0, ...m.samples.map(s => s.cpuMilli)), 'm'), percent(m.memoryMax, Math.max(0, ...m.samples.map(s => s.memoryMiB)), 'MiB'), m.restarts + '回', m.error ? `<span class="ng">${esc(m.error)}</span>`
+      : m.cpuMax >= 90 || m.memoryMax >= 90 ? '<span class="ng">▲ 逼迫</span>' : m.cpuMax == null || m.memoryMax == null ? '一部判定不可' : '余裕あり']));
+}
+
+/* サマリーの監視 Pod。監視対象が無いレポートには出さない */
+function monitorResults(r) {
+  if (!r.monitors.length) return '';
+  return `<section><h2>監視Pod</h2>${monitorTable(r)}</section>
+    <div class="cols">${usageChart('CPU使用率（上限比、%、Pod平均）', r.monitors, 'cpuAvg')}${usageChart('メモリ使用率（上限比、%、Pod平均）', r.monitors, 'memoryAvg')}</div>`;
+}
+
+/* 負荷をかけていないドメインが、負荷中にどう変わったか */
+function watchResults(r) {
+  const list = r.watches || [];
+  if (!list.length) return '';
+  const value = (ms, n) => n ? sec(ms) + '秒' : '—';
+  return `<section><h2>他ドメインへの影響</h2>${table(['シナリオ', '対象', '判定', '負荷の前 p95', '負荷中 p95', 'エラー率（前 → 中）', 'SLO'], list.map(w => [
+    esc(w.name), esc(w.baseUrl), w.degraded ? '<span class="st st-ng">✕ 影響あり</span>' : '<span class="st st-ok">✓ 影響なし</span>',
+    value(w.baselineP95Ms, w.baselineRequests), value(w.loadP95Ms, w.loadRequests), `${w.baselineErrorPercent}% → ${w.loadErrorPercent}%`,
+    w.products.length ? w.products.map(p => `${esc(p.name)} ${p.passed ? '✓' : '✕'}`).join('、') : '—']))}</section>`;
+}
+
+/* コンシューマーラグの推移と、グループ・トピックごとの値 */
+function lagResults(r) {
+  const l = r.lag;
+  if (!l) return '';
+  const top = Math.max(1, ...l.points.map(p => p.total)), end = Math.max(1, l.points.at(-1)?.second || 1);
+  const line = l.points.map(p => `${(40 + 600 * p.second / end).toFixed(1)},${(130 - 110 * p.total / top).toFixed(1)}`).join(' ');
+  return `<section><h2>コンシューマーラグ</h2>${l.stats.length ? `<svg viewBox="0 0 660 150" role="img" aria-label="ラグの合計の推移" style="width:100%">
+      <line x1="40" y1="130" x2="640" y2="130" stroke="#c9d1d9"/><polyline points="${line}" fill="none" stroke="#2747ad" stroke-width="2"/>
+      <text x="34" y="24" text-anchor="end" font-size="11">${num(top)}</text><text x="34" y="133" text-anchor="end" font-size="11">0</text>
+      <text x="640" y="146" text-anchor="end" font-size="11">${clock(end)}</text></svg>
+    ${table(['グループ', 'トピック', '開始', '最大', '終了時', '判定'], l.stats.map(s => [esc(s.group), esc(s.topic), num(s.first), num(s.max), num(s.last),
+      l.maxLag == null ? '—' : s.max <= l.maxLag ? '<span class="good">上限内</span>' : `<span class="bad">▲ 上限 ${num(l.maxLag)} を超過</span>`]))}`
+    : `<p class="ng">ラグを取得できませんでした。${esc(l.error || '')}</p>`}</section>`;
+}
+
+/* PVC の使用率と、ディスクの読み書き量（Prometheus） */
+function diskResults(r) {
+  const list = r.disks || [];
+  const rate = v => (v / 1048576).toFixed(2);
+  return list.map(d => `<section style="margin-top:24px"><h2>ディスク：${esc(d.name)}（${esc(d.namespace)}）</h2>
+    ${d.error ? `<p class="ng">${esc(d.error)}</p>` : ''}
+    ${d.volumes.length ? table(['PVC', '開始', '最大', '直近', '判定'], d.volumes.map(v => [esc(v.claim), v.firstPercent + '%', v.maxPercent + '%', v.lastPercent + '%',
+      d.maxUsedPercent == null ? '—' : v.maxPercent <= d.maxUsedPercent ? '<span class="good">上限内</span>' : `<span class="bad">▲ 上限 ${d.maxUsedPercent}% を超過</span>`])) : ''}
+    ${d.io.length ? table(['Pod', '読み込み 平均 / 最大（MiB/秒）', '書き込み 平均 / 最大（MiB/秒）'], d.io.map(p => [esc(p.pod), `${rate(p.readAvg)} / ${rate(p.readMax)}`, `${rate(p.writeAvg)} / ${rate(p.writeMax)}`])) : ''}
+    ${!d.volumes.length && !d.io.length && !d.error ? '<p class="muted">値の取得を待っています。</p>' : ''}</section>`).join('');
+}
+
+/* 監視の値の推移から見た判断と、PVC などの上限までの予測 */
+const TREND_LEVEL = {warn: ['st-ng', '▲ 注意'], watch: ['st-other', '観察'], ok: ['st-ok', '✓ 問題なし'], unknown: ['st-other', '判定できない']};
+
+function trendChart(t) {
+  if (t.points.length < 2) return '';
+  const last = t.points.at(-1);
+  // 予測は、実測の3倍の時間までを描く
+  const reach = t.minutesToLimit > 0 ? last.second + t.minutesToLimit * 60 : null;
+  const end = Math.max(1, reach == null ? last.second : Math.min(reach, Math.max(last.second * 3, 60)));
+  const future = reach == null ? null : {second: end, value: last.value + (t.limit - last.value) * (end - last.second) / (reach - last.second)};
+  const values = [...t.points.map(p => p.value), ...(t.limit == null ? [] : [t.limit])];
+  const low = Math.max(0, Math.min(...values) * .9), high = Math.max(...values) * 1.1 || 1;
+  const x = s => 46 + 574 * s / end, y = v => 150 - 130 * (v - low) / (high - low || 1);
+  return `<section><h2>${esc(t.target)}の推移${future ? 'と予測' : ''}（${esc(t.unit)}）</h2>
+    <div class="legend"><span><i style="background:#2a78d6"></i>実測</span>${future ? '<span><i class="dotted"></i>予測</span>' : ''}${t.limit == null ? '' : `<span><i class="dashed"></i>上限 ${num(t.limit)}%</span>`}</div>
+    <svg viewBox="0 0 640 176" role="img" aria-label="${esc(t.target)}: ${esc(t.evidence)}">
+      ${[0, .5, 1].map(f => { const v = low + (high - low) * f; return `<line x1="46" x2="620" y1="${y(v)}" y2="${y(v)}" stroke="#e8ecf0"/><text x="38" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#52606d">${num(v)}</text>`; }).join('')}
+      ${t.limit == null ? '' : `<line x1="46" x2="620" y1="${y(t.limit)}" y2="${y(t.limit)}" stroke="#8a4b00" stroke-width="1.5" stroke-dasharray="6 4"/>`}
+      <polyline fill="none" stroke="#2a78d6" stroke-width="2" points="${t.points.map(p => `${x(p.second)},${y(p.value)}`).join(' ')}"/>
+      ${future ? `<line x1="${x(last.second)}" y1="${y(last.value)}" x2="${x(future.second)}" y2="${y(future.value)}" stroke="#2a78d6" stroke-width="2" stroke-dasharray="2 4"/>` : ''}
+      <circle cx="${x(last.second)}" cy="${y(last.value)}" r="4" fill="#2a78d6"/>
+      <text x="${x(last.second)}" y="${y(last.value) - 9}" font-size="11" text-anchor="middle" fill="#16212c">${num(last.value)}</text>
+      <text x="46" y="170" font-size="11" fill="#52606d">0:00</text><text x="620" y="170" font-size="11" text-anchor="end" fill="#52606d">${clock(Math.round(end))}</text></svg></section>`;
+}
+
+function trendResults(r) {
+  const list = r.trends || [];
+  if (!list.length) return '';
+  const order = ['warn', 'watch', 'ok', 'unknown'];
+  const sorted = [...list].sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
+  return `<section><h2>傾向の判断</h2>${table(['対象', '現在', '判定', '根拠', '次の対応'], sorted.map(t => {
+    const [tone, label] = TREND_LEVEL[t.level] || TREND_LEVEL.unknown;
+    return [esc(t.target), num(t.current) + esc(t.unit), `<span class="st ${tone}">${label}</span><div class="muted">${esc(t.judgement)}</div>`, esc(t.evidence), esc(t.action)];
+  }))}<p class="muted">予測は、直近の傾きのまま直線で延ばした目安です。短いテストでは、判定できないことがあります。</p></section>
+    ${sorted.filter(t => t.minutesToLimit > 0).slice(0, 3).map(trendChart).join('')}`;
+}
+
+/* 負荷をかける側とネットワークが原因でないかの確認。問題がなければ折りたたむ */
+function networkCheck(r) {
+  const n = r.network;
+  if (!n) return '';
+  const cpuBusy = r.generatorCpuPercent > 80;
+  const failed = n.failures + n.noResponse;
+  const compared = n.lowUsers < n.highUsers;
+  const measured = n.lowMs != null;
+  const bad = cpuBusy || failed > 0 || n.changed || n.slow;
+  const time = !measured ? '未測定' : compared ? `${num(n.lowMs)}ms → ${num(n.highMs)}ms` : `${num(n.lowMs)}ms`;
+  const mark = (ng, ok) => ng ? '<span class="st st-ng">▲ 要確認</span>' : `<span class="st st-ok">✓ ${ok}</span>`;
+  const pk = `p${percentileOf(r.config)}Ms`;
+  const at = users => { const v = r.series.filter(p => p.users === users && p[pk] > 0).map(p => p[pk]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+  const grew = compared && at(n.highUsers) > at(n.lowUsers) * 1.5;
+  const reasons = [cpuBusy && '負荷をかける側の CPU に余裕がなく、結果は参考値です。', failed > 0 && '接続の失敗や応答なしがあります。',
+    n.changed && '接続時間が伸びています。ネットワークか入口の混雑が考えられます。', n.slow && '接続時間が最初から長く、距離や経路の遅延が考えられます。'].filter(Boolean);
+  const summary = bad ? reasons.join('') : !measured ? '接続時間を測れなかったため、ネットワークは確認できていません。'
+    : `測定する側とネットワークに問題は見られません。${grew ? '応答時間の増加は相手側によるものと考えられます。' : ''}`;
+  const state = bad ? '<span class="st st-ng">▲ 要確認</span>' : measured ? '<span class="st st-ok">✓ 問題なし</span>' : '<span class="st st-other">未確認</span>';
+  return `<section><details class="env" ${bad ? 'open' : ''}><summary><h2>測定環境の確認</h2>${state}
+      <span class="muted">CPU 最大 ${r.generatorCpuPercent}%、接続時間 ${time}、失敗 ${num(failed)}件</span></summary>
+    <p>${summary}</p>
+    ${table(['確認項目', '結果', '判定'], [
+      ['負荷をかける側の CPU', `最大 ${r.generatorCpuPercent}%`, mark(cpuBusy, '余裕あり')],
+      [`接続時間${compared ? `（${n.lowUsers}人 → ${n.highUsers}人）` : ''}`, time, !measured ? '未確認' : mark(n.changed || n.slow, compared ? '変化なし' : '短い')],
+      ['接続の失敗・応答なし', `${num(failed)}件`, mark(failed > 0, 'なし')]])}
+    ${networkChart(r, pk)}
+    <p class="muted">接続先 ${esc(n.targets.join('、'))}。接続時間で分かるのは、相手の入口までです。</p></details></section>`;
+}
+
+function networkChart(r, pk) {
+  const connect = r.network.points, response = r.series.filter(p => p[pk] > 0);
+  if (connect.length < 2 || response.length < 2) return '';
+  const end = Math.max(1, connect.at(-1).second, response.at(-1).second);
+  const high = Math.max(...connect.map(p => p.value), ...response.map(p => p[pk])) * 1.1;
+  const x = s => 52 + 568 * s / end, y = v => 140 - 120 * v / high;
+  const line = (list, value, color) => `<polyline fill="none" stroke="${color}" stroke-width="2" points="${list.map(p => `${x(p.second)},${y(value(p))}`).join(' ')}"/>`;
+  return `<h3>接続時間と応答時間の比較（ms）</h3>
+    <div class="legend"><span><i style="background:#2a78d6"></i>応答時間 ${pk.replace('Ms', '')}</span><span><i style="background:#d9661f"></i>接続時間</span></div>
+    <svg viewBox="0 0 640 164" role="img" aria-label="接続時間と応答時間の推移">
+      ${[0, .5, 1].map(f => `<line x1="52" x2="620" y1="${y(high * f)}" y2="${y(high * f)}" stroke="#e8ecf0"/><text x="44" y="${y(high * f) + 4}" text-anchor="end" font-size="11" fill="#52606d">${num(high * f)}</text>`).join('')}
+      ${line(response, p => p[pk], '#2a78d6')}${line(connect, p => p.value, '#d9661f')}
+      <text x="52" y="158" font-size="11" fill="#52606d">0:00</text><text x="620" y="158" font-size="11" text-anchor="end" fill="#52606d">${clock(end)}</text></svg>`;
+}
+
+function bindTabs(root) {
+  bindCharts(root);
+  root.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    root.querySelectorAll('[data-tab]').forEach(o => o.setAttribute('aria-selected', o === b));
+    root.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+  });
+}

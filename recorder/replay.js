@@ -1,0 +1,149 @@
+'use strict';
+// シナリオを画面のあるブラウザで順に動かす。見るための実行で、負荷はかけない。
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const crypto = require('node:crypto');
+
+const fill = (text, vars) => text == null ? text : text.replace(/\$\{([A-Za-z0-9_.\-]+)}/g, (all, name) => {
+  if (name === 'uuid') return crypto.randomUUID();
+  if (!(name in vars)) throw new Error('値がありません: ' + all);
+  return vars[name];
+});
+// URL とフォームの値はエンコードする
+const encodedVars = vars => Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, encodeURIComponent(v)]));
+
+/* 画面の下に、今していることを出す。対象ページの CSP に影響されないように、style は要素へ直接設定する */
+async function banner(page, title, detail = '') {
+  await page.evaluate(([title, detail]) => {
+    let box = document.getElementById('kaidan-banner');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'kaidan-banner';
+      Object.assign(box.style, {position: 'fixed', left: '0', right: '0', bottom: '0', zIndex: '2147483647',
+        background: '#16212c', color: '#fff', font: '16px/1.5 sans-serif', padding: '10px 16px',
+        maxHeight: '45vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all'});
+      document.documentElement.append(box);
+    }
+    box.textContent = detail ? title + '\n' + detail : title;
+  }, [title, detail]).catch(() => {});
+}
+
+/* 開いているページに送り先の合うフォームがあれば、人の操作と同じように入力して送信する */
+async function submitForm(page, url, body) {
+  const forms = page.locator('form');
+  for (let i = 0; i < await forms.count(); i++) {
+    const form = forms.nth(i);
+    const target = await form.evaluate(f => ({action: f.action, method: f.method}));
+    if (target.method !== 'post' || new URL(target.action).pathname !== url.pathname) continue;
+    for (const [name, value] of new URLSearchParams(body)) {
+      const field = form.locator(`[name=${JSON.stringify(name)}]`).first();
+      if (!await field.count()) continue;
+      const kind = await field.evaluate(e => e.tagName === 'SELECT' ? 'select' : e.type);
+      // 隠し項目は、ページが持っている値をそのまま使う
+      if (kind === 'hidden') continue;
+      await field.scrollIntoViewIfNeeded();
+      await field.evaluate(e => e.style.outline = '3px solid #c2510c');
+      if (kind === 'select') await field.selectOption(value);
+      else if (kind === 'checkbox' || kind === 'radio') await form.locator(`[name=${JSON.stringify(name)}][value=${JSON.stringify(value)}]`).check();
+      else { await field.fill(''); await field.pressSequentially(value, {delay: 80}); }
+      await sleep(400);
+    }
+    const button = form.locator('button:not([type=button]):not([type=reset]), input[type=submit]').first();
+    await button.evaluate(e => e.style.outline = '3px solid #c2510c');
+    await sleep(600);
+    const [response] = await Promise.all([page.waitForNavigation(), button.click()]);
+    return response;
+  }
+  return null;
+}
+
+/* リダイレクトがあれば最初の応答を判定に使う（負荷試験はリダイレクトを追わないため） */
+async function firstResponse(response) {
+  let request = response.request();
+  while (request.redirectedFrom()) request = request.redirectedFrom();
+  return await request.response() || response;
+}
+
+// 取り出し式は負荷をかける側 (Java) の書き方なので、\Q…\E の引用を JavaScript 用に直す
+const jsRegex = expr => new RegExp(expr.replace(/\\Q([\s\S]*?)(\\E|$)/g, (all, text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+function extract(step, body, headers, vars) {
+  for (const e of step.extracts || []) {
+    let value = null;
+    if (e.type === 'header') value = headers[e.expr.toLowerCase()];
+    else if (e.type === 'json') {
+      try { value = e.expr.split('.').reduce((node, key) => node?.[key], JSON.parse(body)); } catch { value = null; }
+    } else value = jsRegex(e.expr).exec(body)?.[1];
+    if (value == null) throw new Error('値を取り出せません: ' + e.name);
+    vars[e.name] = String(value);
+  }
+}
+
+async function runStep(page, step, vars) {
+  const url = new URL(fill(step.url, encodedVars(vars)));
+  const headers = Object.fromEntries(Object.entries(step.headers || {}).map(([k, v]) => [k, fill(v, vars)]));
+  const type = Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || '';
+  const form = type.includes('x-www-form-urlencoded');
+  const body = fill(step.body, form ? encodedVars(vars) : vars);
+  let response = null;
+  if (step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
+    response = await page.goto(url.href);
+  } else if (step.method === 'POST' && form) {
+    response = await submitForm(page, url, body || '');
+  }
+  if (response) {
+    const first = await firstResponse(response), request = first.request();
+    const last = await response.allHeaders();
+    return {status: first.status(), body: await response.text().catch(() => ''), headers: await first.allHeaders(),
+      html: (last['content-type'] || '').includes('html'), ms: request.timing().responseEnd,
+      sent: {url: request.url(), headers: await request.allHeaders(), body: request.postData()}};
+  }
+  // 画面に対応する操作が無い通信は、ページ内から送って内容を表示する
+  if (!page.url().startsWith(url.origin)) await page.goto(url.origin);
+  const result = await page.evaluate(async ([url, method, headers, body]) => {
+    const started = performance.now();
+    const r = await fetch(url, {method, headers, body: body || undefined});
+    const text = await r.text();
+    return {status: r.status, body: text, headers: Object.fromEntries(r.headers), ms: performance.now() - started,
+      html: (r.headers.get('content-type') || '').includes('html')};
+  }, [url.href, step.method, headers, body]);
+  await banner(page, `${step.method} ${url.pathname} → HTTP ${result.status}`, result.body.slice(0, 600));
+  return {...result, sent: {url: url.href, headers, body}};
+}
+
+/* progress は呼び出し元が状態として返す。閉じられたら例外で抜ける */
+async function replay(page, steps, progress, results) {
+  await sleep(2500);
+  const vars = {};
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i], row = progress.steps[i];
+    row.state = '実行中';
+    await banner(page, `${i + 1}/${steps.length}　${step.name}`);
+    await sleep(800);
+    // プレビュー画面に返す内容。状態の問い合わせは何度も来るので、大きいものは別に持つ
+    const detail = {name: step.name, method: step.method, url: step.url, headers: {}, body: step.body};
+    results.push(detail);
+    try {
+      const result = await runStep(page, step, vars);
+      row.status = result.status;
+      Object.assign(detail, result.sent, {status: result.status, ms: result.ms, html: result.html,
+        response: result.body.slice(0, 500001)});
+      const expected = (step.expectStatus || '').split(',').map(s => s.trim()).filter(Boolean);
+      if (expected.length ? !expected.includes(String(result.status)) : result.status >= 400) throw new Error('HTTP ' + result.status);
+      if (step.expectText && !result.body.includes(step.expectText)) throw new Error(`応答に「${step.expectText}」がありません`);
+      extract(step, result.body, result.headers, vars);
+      row.state = '成功';
+      detail.ok = true;
+      await banner(page, `${i + 1}/${steps.length}　${step.name}　✓ 成功（HTTP ${result.status}）`);
+    } catch (e) {
+      row.state = '失敗';
+      row.error = String(e.message || e).split('\n')[0];
+      Object.assign(detail, {ok: false, error: row.error});
+      await banner(page, `${i + 1}/${steps.length}　${step.name}　✕ ${row.error}`);
+      break;
+    }
+    await sleep(2000);
+  }
+  progress.done = true;
+}
+
+module.exports = {replay};

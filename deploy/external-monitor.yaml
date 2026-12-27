@@ -1,0 +1,37 @@
+# 別クラスタから監視される側に適用する（読み取りだけ）:  oc apply -f deploy/external-monitor.yaml
+# 対象のプロジェクトが違う場合は namespace（3か所）を書き換える
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kaidan-monitor
+  namespace: quarkusdroneshop-demo
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kaidan-monitor
+  namespace: quarkusdroneshop-demo
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kaidan-monitor
+  namespace: quarkusdroneshop-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kaidan-monitor
+subjects:
+  - kind: ServiceAccount
+    name: kaidan-monitor
+    namespace: quarkusdroneshop-demo

@@ -1,0 +1,1134 @@
+'use strict';
+const view = document.getElementById('view');
+const $ = id => document.getElementById(id);
+let timer = null;
+let seed = Math.floor(Math.random() * 1e9);
+
+async function api(path, options = {}) {
+  const res = await fetch('/api' + path, {
+    method: options.method || 'GET',
+    headers: {'Content-Type': 'application/json', 'X-Kaidan': '1'},
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.message) || 'HTTP ' + res.status);
+  return data;
+}
+
+function say(text) {
+  const box = $('message');
+  box.textContent = text || '';
+  box.hidden = !text;
+  if (text) window.scrollTo(0, 0);
+}
+const guard = fn => async (...args) => {
+  try { say(''); await fn(...args); } catch (e) { say(e.message); }
+};
+
+function chart(label, values, total, {goal, step} = {}) {
+  const max = Math.max(1, goal || 0, ...values) * 1.1;
+  const x = i => 56 + 470 * i / Math.max(1, values.length - (step ? 0 : 1));
+  const y = v => 210 - 190 * v / max;
+  const points = values.map((v, i) => step ? `${x(i)},${y(v)} ${x(i + 1)},${y(v)}` : `${x(i)},${y(v)}`).join(' ');
+  const num = v => v >= 10 ? Math.round(v) : v.toFixed(1);
+  return `<section><h2>${label}</h2><svg viewBox="0 0 540 240" role="img" aria-label="${label}">
+    ${[0, .5, 1].map(f => `<line x1="56" x2="526" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#e1e6ea"/>
+      <text x="48" y="${y(max * f) + 4}" text-anchor="end" font-size="13" fill="#52606d">${num(max * f)}</text>`).join('')}
+    ${goal ? `<line x1="56" x2="526" y1="${y(goal)}" y2="${y(goal)}" stroke="#8a4b00" stroke-dasharray="5 4"/>` : ''}
+    <polyline points="${points}" fill="none" stroke="#1b57b8" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="56" y="232" font-size="13" fill="#52606d">0:00</text>
+    <text x="526" y="232" text-anchor="end" font-size="13" fill="#52606d">${total}</text></svg></section>`;
+}
+
+/* 操作のアイコン。文字と並べて使うので、読み上げには含めない */
+const ICONS = {
+  preview: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  edit: '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/><path d="M14.5 5.5l3 3"/>',
+  run: '<path class="solid" d="M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 8 5.5z"/>',
+  remove: '<path d="M4 6.5h16M9.5 6V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V6M6.5 6.5l.8 12.6a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12.6M10 11v5.5M14 11v5.5"/>'
+};
+const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
+/* ---- ドメイン ---- */
+const hostOf = url => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
+const covers = (domain, host) => domain.startsWith('*.') ? host.endsWith(domain.slice(1)) : host === domain;
+/* 新しいシナリオの対象URLの初期値 */
+const domainUrl = d => d === 'localhost' || d === '127.0.0.1' ? `http://${d}:8088` : 'https://' + d.replace(/^\*\./, '');
+let domain = null;
+
+async function domains() {
+  const [hosts, list] = await Promise.all([api('/hosts'), api('/scenarios')]);
+  view.innerHTML = `<div><h1>ドメイン登録</h1><div class="muted">最初に、試験する対象のドメインを登録します。次に、ドメインごとにシナリオを作り、テストを実行します。</div></div>
+  <section><h2>ドメインを登録する</h2>
+    <div class="grid"><div><label for="hh">ドメイン（URL を貼っても使えます）</label><input id="hh" placeholder="shop.example.com" autocomplete="off"></div>
+      <div><label for="hm">メモ</label><input id="hm" autocomplete="off"></div></div>
+    <p class="muted">ポート番号は区別しません。手元のダミー店は <code>localhost</code> を登録します。</p>
+    <label class="check"><input type="checkbox" id="hc">対象は自分が管理している、または許可を得た環境です</label>
+    <div class="actions"><button class="primary" id="addHost">ドメインを登録</button></div></section>
+  <section class="scenarios"><h2>登録済みドメイン <span class="count">${hosts.length}件</span></h2>
+    ${hosts.length ? table(['ドメイン', 'メモ', 'シナリオ', '登録日時', '操作'], hosts.map(h => [`<strong>${esc(h.host)}</strong>`, esc(h.note),
+      `<span class="steps">${list.filter(x => covers(h.host, hostOf(x.baseUrl))).length}</span>`,
+      h.addedAt ? esc(new Date(h.addedAt).toLocaleString('ja-JP')) : '—',
+      `<span class="ops"><a class="op primary" href="#scenarios/${encodeURIComponent(h.host)}">${icon('edit')}シナリオ作成</a>${h.fixed
+        ? '<span class="muted">起動時の指定</span>' : `<a class="op danger" href="#" data-unhost="${esc(h.host)}">${icon('remove')}削除</a>`}</span>`]))
+      : '<p class="muted">まだありません。上の欄で登録してください。</p>'}</section>`;
+  $('addHost').onclick = guard(async () => {
+    await api('/hosts', {method: 'POST', body: {host: $('hh').value, note: $('hm').value, consent: $('hc').checked}});
+    await domains();
+  });
+  view.querySelectorAll('[data-unhost]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm(a.dataset.unhost + ' を削除しますか？このドメインのシナリオは残りますが、登録し直すまで実行できません。')) return;
+    await api('/hosts/' + encodeURIComponent(a.dataset.unhost), {method: 'DELETE'});
+    await domains();
+  }));
+}
+
+/* ---- シナリオ ---- */
+const droneshopSample = baseUrl => ({
+  name: 'droneshop で注文する', baseUrl, csv: '',
+  steps: [
+    {name: '1 店の画面', method: 'GET', path: '/', headers: {}, body: null, expectStatus: '200', expectText: '', extracts: [], thinkMinMs: 1000, thinkMaxMs: 3000},
+    {name: '2 注文する', method: 'POST', path: '/order', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({commandType: 'PLACE_ORDER', id: '${uuid}', orderSource: 'WEB', storeId: 'TOKYO',
+        qdca10Items: [{itemId: '${uuid}', name: 'load-${vu}', item: 'QDC_A101', price: 135.5}], qdca10proItems: []}),
+      expectStatus: '202', expectText: '', extracts: [], thinkMinMs: 2000, thinkMaxMs: 5000}
+  ]
+});
+
+async function scenarios(selected) {
+  const [all, hosts, record] = await Promise.all([api('/scenarios'), api('/hosts'), api('/record')]);
+  if (!hosts.length) {
+    view.innerHTML = `<div><h1>シナリオ作成</h1></div><section><p>シナリオを作る前に、対象のドメインを登録してください。</p>
+      <div class="actions"><a class="button" href="#domains">ドメインを登録する</a></div></section>`;
+    return;
+  }
+  if (selected) domain = decodeURIComponent(selected);
+  if (!hosts.some(h => h.host === domain)) domain = hosts[0].host;
+  const list = all.filter(x => covers(domain, hostOf(x.baseUrl)));
+  const orphans = all.filter(x => !hosts.some(h => covers(h.host, hostOf(x.baseUrl))));
+  const siteUrl = domainUrl(domain);
+  view.innerHTML = `
+  <div><h1>シナリオ作成</h1><div class="muted">ブラウザを動作させてシナリオ取得するか、取得済みブラウザ操作の記録（HAR）を取り込み、軽いHTTP通信として再生します。
+</div></div>
+  <section><label for="dm">ドメイン</label><select id="dm">${hosts.map(h =>
+    `<option value="${esc(h.host)}" ${h.host === domain ? 'selected' : ''}>${esc(h.host)}${h.note ? '（' + esc(h.note) + '）' : ''}</option>`).join('')}</select>
+    <p class="muted">下で作るシナリオと一覧は、このドメインのものです。<a href="#domains">ドメインを追加する</a></p></section>
+  <section><h2>画面を操作して記録する</h2>
+    ${!record.available ? '<p class="muted">記録用ブラウザ（recorder コンテナ）に接続できないため、今は使えません。下の「記録を取り込む」は使えます。</p>'
+      : record.recording ? `<p>「${esc(record.name)}」を記録中です（${esc(record.url)}）。</p>
+        <div class="actions"><button class="primary" id="recOpen">記録の画面を開く</button><button id="recCancel">記録を中止</button></div>`
+      : `<p class="muted">記録用の画面が開きます。そこで普段どおり操作して「終了して登録」を押すと、シナリオになります。注文などの操作は実際に実行されます。</p>
+        <label for="rn">シナリオ名</label><input id="rn" value="order">
+        <label for="ru">対象URL</label><input id="ru" value="${esc(siteUrl)}">
+        <p class="muted">手元の PC で記録する場合の同じ操作：<br><code id="rcmd"></code></p>
+        <label class="check"><input type="checkbox" id="rStatic" checked>画像・CSS・JavaScript・フォントを除く</label>
+        <label class="check"><input type="checkbox" id="rMask" checked>パスワードと認証情報を伏せる</label>
+        <label class="check"><input type="checkbox" id="rCsrf" checked>CSRFトークンを自動で引き継ぐ</label>
+        <div class="actions"><button class="primary" id="recStart">記録を始める</button></div>`}
+  </section>
+  <div class="cols">
+    <section><h2>記録を取り込む</h2>
+      <p class="muted">記録：<code>npx playwright codegen --save-har=order.har &lt;URL&gt;</code></p>
+      <label for="nm">シナリオ名</label><input id="nm">
+      <label for="har">HARファイル</label><input id="har" type="file" accept=".har,.json">
+      <label class="check"><input type="checkbox" id="oStatic" checked>画像・CSS・JavaScript・フォントを除く</label>
+      <label class="check"><input type="checkbox" id="oMask" checked>パスワードと認証情報を伏せる</label>
+      <label class="check"><input type="checkbox" id="oCsrf" checked>CSRFトークンを自動で引き継ぐ</label>
+      <div class="muted">最初に残った通信と違うドメインは、常に除きます。</div>
+      <div class="actions"><button class="primary" id="import">取り込む</button></div></section>
+    <section><h2>droneshop の例から作る</h2>
+      <label for="su">対象URL</label><input id="su" value="${esc(siteUrl)}">
+      <p class="muted">店の画面を開いて1件注文する2ステップです。実行すると注文データが実際に作られます。</p>
+      <div class="actions"><button id="sample">例を追加</button></div></section>
+  </div>
+  <section class="scenarios"><h2>登録済みシナリオ（${esc(domain)}） <span class="count">${list.length}件</span></h2>${list.length ? table(['名前', '対象', 'ステップ', '操作'], list.map(s => [
+      `<strong>${esc(s.name)}</strong>`, `<span class="muted">${esc(s.baseUrl)}</span>`, `<span class="steps">${s.steps.length}</span>`,
+      `<span class="ops"><a class="op primary" href="#test/${s.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${s.id}">${icon('preview')}プレビュー</a><a class="op" href="#edit/${s.id}">${icon('edit')}編集</a><a class="op danger" href="#" data-del="${s.id}" aria-label="${esc(s.name)} を削除">${icon('remove')}削除</a></span>`]))
+      : '<p class="muted">このドメインのシナリオは、まだありません。</p>'}</section>
+  ${orphans.length ? `<section><h2>ドメインが未登録のシナリオ</h2><p class="muted">ドメインを登録すると使えるようになります。</p>
+    ${table(['名前', '対象'], orphans.map(x => [esc(x.name), esc(x.baseUrl)]))}<div class="actions"><a class="button" href="#domains">ドメインを登録する</a></div></section>` : ''}`;
+  $('dm').onchange = () => { location.hash = 'scenarios/' + encodeURIComponent($('dm').value); };
+  if ($('recStart')) {
+    const command = () => $('rcmd').textContent = 'npx playwright codegen --save-har=order.har ' + $('ru').value.trim();
+    $('ru').oninput = command;
+    command();
+    $('recStart').onclick = guard(async () => {
+      // ポップアップは、クリックの直後に開かないと止められる
+      const popup = window.open('', 'kaidan-record', 'width=1320,height=940');
+      if (!popup) throw new Error('ポップアップが止められました。このサイトのポップアップを許可してください');
+      try {
+        await api('/record/start', {method: 'POST', body: {name: $('rn').value, url: $('ru').value,
+          skipStatic: $('rStatic').checked, mask: $('rMask').checked, detectCsrf: $('rCsrf').checked}});
+      } catch (e) { popup.close(); throw e; }
+      popup.location = 'record.html';
+      await scenarios();
+    });
+  }
+  if ($('recOpen')) {
+    $('recOpen').onclick = () => window.open('record.html', 'kaidan-record', 'width=1320,height=940');
+    $('recCancel').onclick = guard(async () => { await api('/record/cancel', {method: 'POST'}); await scenarios(); });
+  }
+  $('import').onclick = guard(async () => {
+    const file = $('har').files[0];
+    if (!file) throw new Error('HARファイルを選んでください');
+    const result = await api('/scenarios/import', {method: 'POST', body: {
+      name: $('nm').value || file.name, har: JSON.parse(await file.text()),
+      skipStatic: $('oStatic').checked, mask: $('oMask').checked, detectCsrf: $('oCsrf').checked}});
+    location.hash = 'edit/' + result.scenario.id;
+    setTimeout(() => say([`${result.scenario.steps.length}ステップを取り込みました（除外 ${result.skipped}件）`, ...result.warnings].join('\n')), 300);
+  });
+  $('sample').onclick = guard(async () => {
+    await api('/scenarios', {method: 'POST', body: droneshopSample($('su').value)});
+    await scenarios();
+  });
+  view.querySelectorAll('[data-del]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm('このシナリオを削除しますか？')) return;
+    await api('/scenarios/' + a.dataset.del, {method: 'DELETE'});
+    await scenarios();
+  }));
+}
+
+/* 記録の画面（ポップアップ）から呼ばれる */
+function showRecorded(result) {
+  location.hash = 'edit/' + result.scenario.id;
+  setTimeout(() => say([`${result.scenario.steps.length}ステップを登録しました（除外 ${result.skipped}件）`, ...result.warnings].join('\n')), 300);
+}
+
+/* 受けた HTML を画面として描く。枠は sandbox でスクリプトと送信を止め、読み込むのは対象の画像と CSS だけにする */
+function framed(html, url) {
+  const origin = new URL(url).origin;
+  const policy = `default-src 'none'; style-src ${origin} 'unsafe-inline'; img-src ${origin} data:; font-src ${origin} data:`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${policy}"><base href="${esc(url)}" target="_blank">`;
+  // 文字化けや quirks 表示を避けるため、doctype は先頭に残す
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] || '<!doctype html>';
+  const rest = html.replace(/^\s*<!doctype[^>]*>/i, '').replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>/gi, '');
+  return doctype + head + rest;
+}
+
+/* 登録したシナリオを、CSV の行を選んで確かめる */
+async function preview(id) {
+  const s = (await api('/scenarios')).find(x => x.id === id);
+  if (!s) { location.hash = 'scenarios'; return; }
+  let current = null;
+  const data = {open: false, scroll: 0};
+  // 上から順に実行した結果。行を切り替えても残す
+  const all = {results: [], total: 0, running: false, stop: false};
+  const drawAll = () => {
+    const dialog = $('allDialog');
+    if (!dialog || !$('pv')) return;
+    for (const id of ['run', 'runAll', 'watch']) if ($(id)) $(id).disabled = all.running;
+    view.querySelectorAll('.rows .pick').forEach(b => b.disabled = all.running);
+    if ($('showAll')) {
+      $('showAll').hidden = !all.total;
+      $('showAll').onclick = () => dialog.showModal();
+    }
+    if (!all.total) return;
+    const failed = all.results.filter(x => !x.ok).length;
+    const scrolled = dialog.querySelector('.allResults')?.scrollTop || 0;
+    dialog.innerHTML = `<h2>上から順に実行した結果</h2>
+      <p><strong>${all.running ? '実行中' : '実行しました'}：${all.results.length} / ${all.total}行</strong>
+        　成功 ${all.results.length - failed}　失敗 <span class="${failed ? 'ng' : ''}">${failed}</span></p>
+      <p class="muted">行を押すと、その行の内容を表示します。</p>
+      <div class="allResults">${table(['行', '結果', 'ステップごとの応答'], all.results.map((x, i) => [
+        x.data ? `<button type="button" class="pick" data-result="${i}">${x.row + 1}行目</button>` : `${x.row + 1}行目`,
+        resultBadge(x.ok, x.error), x.steps]))}</div>
+      <div class="actions">${all.running ? '<button type="button" id="stopAll">中止</button>' : ''}<button type="button" id="closeAll">閉じる</button></div>`;
+    // 行が増える間は、最新の行が見えるようにする
+    const list = dialog.querySelector('.allResults');
+    list.scrollTop = all.running ? list.scrollHeight : scrolled;
+    if ($('stopAll')) $('stopAll').onclick = () => { all.stop = true; $('stopAll').disabled = true; };
+    $('closeAll').onclick = () => dialog.close();
+    dialog.querySelectorAll('[data-result]').forEach(button => {
+      const open = () => {
+        dialog.close();
+        draw(all.results[button.dataset.result].data);
+        $('result').scrollIntoView();
+      };
+      button.closest('tr').onclick = open;
+    });
+  };
+  const runAll = async count => {
+    // 対象に送りすぎないように、1回に実行する行数を限る
+    const total = Math.min(count, 100);
+    if (!confirm(`${s.baseUrl} に、CSV の1行目から${total}行目までを順に実際に送ります。注文などの操作は${total}回実行されます。よろしいですか？`)) return;
+    Object.assign(all, {results: [], total, running: true, stop: false});
+    drawAll();
+    $('allDialog').showModal();
+    try {
+      // 別の画面に移ったら止める
+      for (let row = 0; row < total && !all.stop && location.hash === '#preview/' + id; row++) {
+        try {
+          const data = await api(`/scenarios/${id}/preview`, {method: 'POST', body: {row, send: true}});
+          const bad = data.steps.find(x => !x.ok);
+          all.results.push({row, ok: !bad, error: bad ? `${bad.name}：${bad.error}` : '',
+            steps: data.steps.map(x => `${statusBadge(x.status)}（${x.ms} ms）`).join(' → '), data});
+        } catch (e) {
+          all.results.push({row, ok: false, error: e.message, steps: '—', data: null});
+        }
+        drawAll();
+      }
+    } finally {
+      all.running = false;
+      drawAll();
+    }
+  };
+  const show = async (row, send) => draw(await api(`/scenarios/${id}/preview`, {method: 'POST', body: {row, send}}));
+  const draw = r => {
+    if (!$('pv')) return;
+    current = r;
+    const headers = h => Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\n');
+    const block = (label, text) => text ? `<div class="muted">${label}</div><pre>${esc(text)}</pre>` : '';
+    $('pv').innerHTML = `
+      ${r.rowCount ? `<section><details class="data" ${data.open ? 'open' : ''}><summary><h2>テストデータ（全${r.rowCount}行${r.rowCount > r.rows.length ? `、先頭${r.rows.length}行を表示` : ''}）</h2></summary>
+        <p class="muted">行を選ぶと、下の「シナリオプレビュー」が切り替わります。</p>
+        <div class="rows">${table(['行', 'データ'], r.rows.map((values, i) => [
+          `<button type="button" class="pick" data-row="${i}" ${i === r.row ? 'aria-current="true"' : ''}>${i + 1}行目</button>`,
+          r.columns.map((name, n) => `${esc(name)}=${esc(values[n])}`).join('、')]))}</div></details></section>`
+        : '<section><p class="muted">CSV は登録されていません。</p></section>'}
+      <section id="result"><h2>${r.replayed ? '画面で実行した結果' : r.sent ? '実行した結果' : 'シナリオプレビュー'}${r.rowCount ? `（${r.row + 1}行目）` : ''}</h2>
+        ${r.sent ? '' : '<p class="muted">まだ送っていません。応答から取り出す値と Cookie は、実行するまで分かりません。</p>'}
+        ${r.replayed ? '<p class="muted">ポップアップのブラウザが送った内容と応答です。応答時間はブラウザで測った値です。</p>' : ''}
+        <div class="actions"><button class="primary" id="watch">${r.rowCount ? 'この行を画面で実行' : '画面で実行'}</button><button id="run">${r.rowCount ? 'この行で実行' : '1人で実行'}</button>${r.rowCount > 1 ? '<button id="runAll">上から順に実行</button>' : ''}<button id="showAll" hidden>上から順に実行した結果</button>${r.sent ? '<button id="back">シナリオプレビューに戻る</button>' : ''}</div>
+        ${r.steps.map((st, i) => `<details open><summary>${esc(st.name)}　${st.ok == null ? '' : resultBadge(st.ok, st.error)}
+          ${st.status ? `${statusBadge(st.status, 'HTTP ' + st.status)} <span class="muted">${st.ms} ms</span>` : ''}</summary>
+          <pre>${esc(st.method)} ${esc(st.url)}</pre>${block('ヘッダー', headers(st.headers))}${block('送信内容', st.body)}${st.page ? `<div class="muted">画面</div><iframe class="page" sandbox="" data-page="${i}" title="${esc(st.name)} の画面"></iframe>
+            <details><summary class="muted">応答のソース</summary><pre>${esc(st.response)}</pre></details>` : block('応答', st.response)}</details>`).join('')}
+        ${r.sent && r.steps.length < s.steps.length ? '<p class="muted">失敗したステップより後は実行していません。</p>' : ''}</section>`;
+    view.querySelectorAll('[data-page]').forEach(f => { const st = r.steps[f.dataset.page]; f.srcdoc = framed(st.page, st.url); });
+    // 行を選ぶと描き直すので、開閉とスクロールの位置を引き継ぐ
+    const details = view.querySelector('details.data'), list = view.querySelector('.rows');
+    if (details) {
+      details.ontoggle = () => { data.open = details.open; if (details.open) list.scrollTop = data.scroll; };
+      list.onscroll = () => data.scroll = list.scrollTop;
+      list.scrollTop = data.scroll;
+    }
+    view.querySelectorAll('.rows .pick').forEach(button => {
+      button.onclick = guard(async () => {
+        await show(Number(button.dataset.row), false);
+        view.querySelector('.rows [aria-current]')?.focus({preventScroll: true});
+      });
+      // 行のどこを押しても選べるようにする
+      button.closest('tr').onclick = e => { if (!e.target.closest('button')) button.click(); };
+    });
+    $('watch').onclick = guard(async () => {
+      if (!(await api('/record')).available) throw new Error('記録用ブラウザ（recorder コンテナ）に接続できないため、画面での実行は使えません');
+      if (!window.open(`replay.html?id=${id}&row=${r.row}`, 'kaidan-replay', 'width=1320,height=940')) throw new Error('ポップアップが止められました。このサイトのポップアップを許可してください');
+    });
+    $('run').onclick = guard(async () => {
+      if (!confirm(`${s.baseUrl} に実際に送ります。注文などの操作は実行されます。よろしいですか？`)) return;
+      $('run').disabled = true;
+      try { await show(r.row, true); } finally { if ($('run')) $('run').disabled = false; }
+    });
+    if ($('runAll')) $('runAll').onclick = guard(async () => runAll(r.rowCount));
+    drawAll();
+    if ($('back')) $('back').onclick = guard(async () => show(r.row, false));
+  };
+  view.innerHTML = `<div><h1>シナリオのプレビュー</h1><div>${esc(s.name)}　<span class="muted">${esc(s.baseUrl)}</span></div></div>
+    <div class="actions" style="margin:0"><a class="button" href="#scenarios">一覧に戻る</a><a class="button" href="#edit/${id}">${icon('edit')}編集</a></div>
+    <div id="pv"></div><dialog id="allDialog" aria-label="上から順に実行した結果"></dialog>`;
+  // ポップアップ（画面で実行）から呼ばれる。別のシナリオに移っていたら反映しない
+  window.showReplayed = (scenario, row, steps) => {
+    if (scenario !== id || !current || !$('pv') || location.hash !== '#preview/' + id) return false;
+    draw({...current, row, sent: true, replayed: true, steps});
+    $('result').scrollIntoView();
+    return true;
+  };
+  await show(0, false);
+}
+
+async function edit(id) {
+  const s = (await api('/scenarios')).find(x => x.id === id);
+  if (!s) { location.hash = 'scenarios'; return; }
+  const candidates = await api(`/scenarios/${id}/candidates`);
+  const headerText = h => Object.entries(h || {}).map(([k, v]) => k + ': ' + v).join('\n');
+  const extractText = list => (list || []).map(e => `${e.name} ${e.type} ${e.expr}`).join('\n');
+  const field = (label, cls, value) => `<div><label>${label}<input class="${cls}" value="${esc(value)}"></label></div>`;
+  const area = (label, cls, value, rows) => `<label>${label}<textarea class="${cls}" rows="${rows}">${esc(value)}</textarea></label>`;
+  // データ到達の確認：このステップで送ったデータが、利用側の API に現れるまでを測る
+  const arrivalHtml = a => `<details class="arrival" ${a ? 'open' : ''}><summary>データ到達の確認（任意）</summary>
+    <p class="muted">このステップが成功したあと、下の URL を問い合わせて、データが現れるまでの時間を測ります。URL を空にすると確認しません。</p>
+    <div class="stepRow arrivalTo">${field('データプロダクト名', 'aProduct', a?.product || '')}${field('確認する URL（パス、または登録ドメインのURL）', 'aUrl', a?.url || '')}${field('含まれていれば到着とする文字', 'aExpect', a?.expectText || '')}</div>
+    <div class="stepRow arrivalSlo">${field('到達時間の基準 p95（秒以内）', 'aSlo', a?.sloSeconds ?? 5)}${field('欠落の基準（%以内）', 'aLost', a?.maxLostPercent ?? 0)}${field('待つ時間の上限（秒）', 'aTimeout', a?.timeoutSeconds ?? 30)}
+      <label class="check"><input type="checkbox" class="aDup" ${a?.noDuplicates ? 'checked' : ''}>重複を不合格にする</label></div>
+    ${area('途中の地点（任意。1行に「地点名 URL 含まれる文字」、通る順）', 'aHops', (a?.hops || []).map(h => `${h.name} ${h.url} ${h.expectText || ''}`.trim()).join('\n'), 2)}
+    <div class="stepRow arrivalSchema">${field('契約のスキーマの URL（任意。Avro か JSON Schema）', 'aSchema', a?.schemaUrl || '')}${field('応答の中でレコードがある場所（例 data.0、空欄は全体）', 'aRoot', a?.schemaRoot || '')}</div>
+    ${area('問い合わせのヘッダー（1行に「名前: 値」）', 'aHeaders', headerText(a?.headers), 2)}
+    <p class="muted stepNote">\${id} のように、このステップで取り出した値を URL と文字に差し込めます。重複は、応答の中に文字が2回以上あるかで調べます。</p></details>`;
+  const stepHtml = (st, open) => `<details ${open ? 'open' : ''}><summary>${esc(st.name)}　<span class="muted">${esc(st.method)} ${esc(st.path)}</span></summary>
+    <div class="stepRow who">${field('名前', 'sName', st.name)}${field('メソッド', 'sMethod', st.method)}${field('パス', 'sPath', st.path)}</div>
+    <div class="stepRow check5">${field('成功とするステータス', 'sStatus', st.expectStatus)}${field('応答に含む文字', 'sText', st.expectText)}
+    ${field('目標の応答時間（秒）', 'sGoal', st.goalSeconds ?? '')}${field('シンキング時間 最小（秒）', 'sMin', st.thinkMinMs / 1000)}${field('シンキング時間 最大（秒）', 'sMax', st.thinkMaxMs / 1000)}</div>
+    <p class="muted stepNote">目標の応答時間は、空欄なら全体の目標を使います。</p>
+    ${area('ヘッダー（1行に「名前: 値」）', 'sHeaders', headerText(st.headers), 3)}
+    ${area('送信内容', 'sBody', st.body || '', 4)}
+    ${area('取り出す値（1行に「名前 regex|json|header 式」）', 'sExtract', extractText(st.extracts), 2)}
+    ${arrivalHtml(st.arrival)}
+    <div class="actions"><button type="button" class="remove">このステップを削除</button></div></details>`;
+  view.innerHTML = `<div><h1>シナリオの編集</h1><div class="muted">\${名前} で、CSVの列・取り出した値・\${uuid}・\${secret.名前}（環境変数 KAIDAN_SECRET_名前）を差し込めます。</div></div>
+  <section><div class="grid"><div><label for="nm">シナリオ名</label><input id="nm" value="${esc(s.name)}"></div>
+    <div><label for="bu">対象URL</label><input id="bu" value="${esc(s.baseUrl)}"></div></div></section>
+  <section><h2>ステップ</h2><div id="steps">${s.steps.map((st, i) => stepHtml(st, i === 0)).join('')}</div>
+    <button type="button" id="add">ステップを追加</button>
+    <div class="goals">シンキング時間を反映する：最小<input id="thinkMin" type="number" min="0" step="0.1" value="1">秒
+      最大<input id="thinkMax" type="number" min="0" step="0.1" value="3">秒 <button type="button" id="setThink">反映</button>
+      <span id="thinkNote" class="muted" role="status"></span></div></section>
+  ${candidates.length ? `<section><h2>入力値を反映</h2>
+    <p class="muted">記録した値のうち、毎回変わりそうなものです。「反映」を押すと、取り出す設定と差し込みを書き加えます。確認してから保存してください。</p>
+    <div id="cands"></div><div class="actions"><button type="button" id="applyAll">反映</button></div></section>` : ''}
+  <section><h2>テストデータ（CSV、1行目が項目名）</h2><textarea id="csv" rows="4" aria-label="CSV">${esc(s.csv)}</textarea>
+    <div class="muted">仮想ユーザーごとに別の行を割り当てます。</div>
+    <div class="actions"><button type="button" id="mkCsv">入力した値から CSV のひな形を作る</button><button type="button" id="mkList">リストの選択肢から CSV を作る</button></div><div id="fields"></div><div id="choices"></div>
+    <div class="actions"><button class="primary" id="save">保存</button><button id="try">保存して1人で試す</button><button id="toPreview">保存してプレビュー</button></div>
+    <div id="trial"></div></section>`;
+  const bind = () => view.querySelectorAll('.remove').forEach(b => b.onclick = () => b.closest('details').remove());
+  bind();
+  $('add').onclick = () => {
+    $('steps').insertAdjacentHTML('beforeend', stepHtml({name: '新しいステップ', method: 'GET', path: '/', thinkMinMs: 1000, thinkMaxMs: 3000}, true));
+    bind();
+  };
+  $('setThink').onclick = guard(async () => {
+    const min = Number($('thinkMin').value), max = Number($('thinkMax').value);
+    if (!(min >= 0 && max >= min)) throw new Error('シンキング時間は、最小が 0 以上、最大が最小以上にしてください');
+    [...$('steps').children].forEach(d => {
+      d.querySelector('.sMin').value = min;
+      d.querySelector('.sMax').value = max;
+    });
+    $('thinkNote').textContent = `${$('steps').children.length}ステップに反映しました。「保存」で確定します。`;
+  });
+  const headerMap = text => Object.fromEntries(text.split('\n').filter(l => l.includes(':'))
+    .map(l => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]));
+  const collect = () => ({name: $('nm').value, baseUrl: $('bu').value, csv: $('csv').value,
+    steps: [...$('steps').children].map(d => {
+      const v = cls => d.querySelector('.' + cls).value;
+      return {name: v('sName'), method: v('sMethod').trim().toUpperCase(), path: v('sPath'),
+        expectStatus: v('sStatus'), expectText: v('sText'), goalSeconds: Number(v('sGoal')) > 0 ? Number(v('sGoal')) : null,
+        thinkMinMs: Math.round(Number(v('sMin')) * 1000), thinkMaxMs: Math.round(Number(v('sMax')) * 1000),
+        headers: headerMap(v('sHeaders')),
+        arrival: v('aUrl').trim() ? {product: v('aProduct').trim(), url: v('aUrl').trim(), expectText: v('aExpect'),
+          headers: headerMap(v('aHeaders')), sloSeconds: Number(v('aSlo')), maxLostPercent: Number(v('aLost')),
+          timeoutSeconds: Number(v('aTimeout')), noDuplicates: d.querySelector('.aDup').checked,
+          schemaUrl: v('aSchema').trim(), schemaRoot: v('aRoot').trim(),
+          hops: v('aHops').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+            const [name, url, ...text] = l.split(/\s+/);
+            return {name, url: url || '', expectText: text.join(' ')};
+          })} : null,
+        body: v('sBody') || null,
+        extracts: v('sExtract').split('\n').map(l => l.trim().match(/^(\S+)\s+(regex|json|header)\s+(.+)$/))
+          .filter(Boolean).map(m => ({name: m[1], type: m[2], expr: m[3]}))};
+    })});
+  $('toPreview').onclick = guard(async () => {
+    await api('/scenarios/' + id, {method: 'PUT', body: collect()});
+    location.hash = 'preview/' + id;
+  });
+  $('mkList').onclick = guard(async () => {
+    const list = await api(`/scenarios/${id}/choices`);
+    if (!list.length) {
+      $('choices').innerHTML = '<p class="muted">画面にリストボックスが見つかりません（JavaScript で後から作られるリストは読めません）。</p>';
+      return;
+    }
+    $('choices').innerHTML = list.map((f, i) => `<fieldset class="choice"><legend>${esc(f.name)}</legend>
+        ${f.options.map((o, n) => `<label class="check"><input type="checkbox" data-field="${i}" value="${n}" checked>${esc(o.label)} <span class="muted">${esc(o.value)}</span></label>`).join('')}</fieldset>`).join('')
+      + '<p class="muted">選んだ値を、CSV の行に順に入れます。送信内容の同じ名前は ${列名} に置き換えます。</p><div class="actions"><button type="button" id="useList">選んだ値を CSV に入れる</button></div>';
+    $('useList').onclick = guard(async () => {
+      const chosen = list.map((f, i) => ({name: f.name, column: f.name.replace(/[^A-Za-z0-9_.-]/g, '_'),
+        values: [...view.querySelectorAll(`[data-field="${i}"]:checked`)].map(c => f.options[Number(c.value)].value)}))
+        .filter(f => f.values.length);
+      if (!chosen.length) throw new Error('値を選んでください');
+      chosen.forEach(f => {
+        $('csv').value = fillColumn($('csv').value, f.column, f.values);
+        [...$('steps').children].forEach(d => {
+          const body = d.querySelector('.sBody');
+          body.value = bindField(body.value, f.name, f.column);
+        });
+      });
+      $('choices').innerHTML = `<p class="muted">${chosen.map(f => esc(f.column)).join('、')} の列を作りました。内容を確認して「保存」を押してください。</p>`;
+    });
+  });
+  $('mkCsv').onclick = guard(async () => {
+    const current = collect();
+    const taken = [...($('csv').value.split('\n')[0] || '').split(','), ...current.steps.flatMap(st => st.extracts.map(e => e.name))].map(n => n.trim().replace(/^"|"$/g, ''));
+    const fields = inputFields(current.steps, taken);
+    if (!fields.length) { $('fields').innerHTML = '<p class="muted">列にできる入力値が見つかりません。</p>'; return; }
+    const carried = f => candidates.some(c => c.raw === f.value || c.value === f.value);
+    $('fields').innerHTML = table(['使う', '列名', '記録した値', '送るステップ'], fields.map((f, i) => [
+      `<input type="checkbox" data-col="${i}" aria-label="${esc(f.name)} を使う" ${f.sensitive || carried(f) ? '' : 'checked'}>`,
+      esc(f.name), esc(f.value.slice(0, 60)) + (carried(f) ? '<div class="muted">「入力値を反映」の候補です</div>' : f.sensitive ? '<div class="muted">秘密の値かもしれません</div>' : ''),
+      f.steps.map(n => esc(current.steps[n].name)).join('<br>')]))
+      + '<p class="muted">選んだ値は ${列名} に置き換わります。CSV の行を増やすと、仮想ユーザーごとに違う値を送れます。</p><div class="actions"><button type="button" id="useCsv">選んだ値で作る</button></div>';
+    $('useCsv').onclick = guard(async () => {
+      const chosen = fields.filter((f, i) => view.querySelector(`[data-col="${i}"]`).checked);
+      if (!chosen.length) throw new Error('列にする値を選んでください');
+      [...$('steps').children].forEach((d, i) => {
+        const next = useColumns(collect().steps[i], chosen);
+        d.querySelector('.sPath').value = next.path;
+        d.querySelector('.sBody').value = next.body || '';
+      });
+      $('csv').value = addColumns($('csv').value, chosen);
+      $('fields').innerHTML = `<p class="muted">${chosen.length}列を作りました。内容を確認して「保存」を押してください。</p>`;
+    });
+  });
+  // ステップ番号は記録した時点のもの。追加や削除をしてもずれないように、要素で覚えておく
+  const boxes = [...$('steps').children];
+  const applied = new Set();
+  const pattern = raw => new RegExp('(?<![A-Za-z0-9])' + raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9])', 'g');
+  const apply = i => {
+    const c = candidates[i];
+    const target = boxes.slice(c.step).filter(d => d.isConnected);
+    const from = c.source < 0 ? null : boxes[c.source];
+    if (from && !from.isConnected) throw new Error('取り出し元のステップが削除されています');
+    let count = 0;
+    target.forEach(d => ['sPath', 'sBody', 'sHeaders'].forEach(cls => {
+      const field = d.querySelector('.' + cls);
+      field.value = field.value.replace(pattern(c.raw), () => { count++; return '${' + c.name + '}'; });
+    }));
+    if (!count) throw new Error('差し込む場所が見つかりません（すでに書き換えた可能性があります）');
+    if (from) {
+      const field = from.querySelector('.sExtract');
+      field.value = (field.value.trim() ? field.value.trim() + '\n' : '') + `${c.name} ${c.type} ${c.expr}`;
+    }
+    applied.add(i);
+  };
+  const showCandidates = () => {
+    if (!candidates.length) return;
+    const short = v => v.length > 40 ? v.slice(0, 40) + '…' : v;
+    $('cands').innerHTML = table(['値', '送るステップ', '取り出し元', '操作'], candidates.map((c, i) => [
+      `<code>${esc(short(c.value))}</code>`, c.step + 1,
+      c.source < 0 ? '毎回新しく作る（${uuid}）' : `ステップ${c.source + 1} の応答（${esc(c.type)}）`,
+      applied.has(i) ? '✓ 反映済み' : `<a href="#" data-apply="${i}">反映</a>`]));
+    $('cands').querySelectorAll('[data-apply]').forEach(a => a.onclick = guard(async e => {
+      e.preventDefault();
+      apply(Number(a.dataset.apply));
+      showCandidates();
+    }));
+  };
+  // すでに設定が書かれているものは、反映済みとして表示する
+  candidates.forEach((c, i) => {
+    if (s.steps.some(st => (st.path + (st.body || '') + Object.values(st.headers || {}).join()).includes('${' + c.name + '}'))) applied.add(i);
+  });
+  showCandidates();
+  if ($('applyAll')) $('applyAll').onclick = guard(async () => {
+    candidates.forEach((c, i) => { if (!applied.has(i)) apply(i); });
+    showCandidates();
+  });
+  const save = () => api('/scenarios/' + id, {method: 'PUT', body: collect()});
+  $('save').onclick = guard(async () => { await save(); say('保存しました'); });
+  $('try').onclick = guard(async () => {
+    await save();
+    $('trial').textContent = '実行中…';
+    try {
+      const results = await api(`/scenarios/${id}/try`, {method: 'POST'});
+      $('trial').innerHTML = table(['ステップ', '結果', '応答時間'], results.map(r =>
+        [esc(r.step), resultBadge(r.ok, r.error), r.ms + ' ms']));
+    } catch (e) { $('trial').textContent = ''; throw e; }
+  });
+}
+
+/* ---- 監視Pod ---- */
+
+async function pods() {
+  const [clusters, targets, disks] = await Promise.all([api('/clusters'), api('/targets'), api('/disks')]);
+  view.innerHTML = `<div><h1>監視Pod</h1><div class="muted">テスト中に CPU、メモリ、ディスクを記録する対象を登録します</div></div>
+  <div class="cols"><section><h2>対象を登録する</h2><div class="grid">
+    <div><label for="cl">クラスタ</label><select id="cl">${clusters.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <div><label for="ns">プロジェクト</label><input id="ns"></div>
+    <div><label for="kd">種類</label><select id="kd"><option>Deployment</option><option>StatefulSet</option><option value="label">ラベルで指定</option></select></div>
+    <div><label for="nm">名前（ラベルは app=web の形）</label><input id="nm"></div>
+    <div><label for="rl">役割</label><select id="rl">${Object.entries(roles).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div></div>
+    <div class="actions"><button id="check">接続を確認</button><button class="primary" id="register">登録する</button></div></section>
+  <section><h2>見つかったPod</h2><div id="found" class="muted">「接続を確認」で表示します。</div>
+    <p class="muted">Pod は作り直すと名前が変わるため、Deployment などの単位で登録します。増えた Pod も監視します。</p></section></div>
+  <section><h2>登録済み</h2>${targets.length ? table(['対象', '役割', 'クラスタ / プロジェクト', '種類', '操作'], targets.map(t =>
+    [esc(t.name), roles[t.role], `${esc(t.cluster)} / ${esc(t.namespace)}`, esc(t.kind), `<a href="#" data-del="${t.id}">削除</a>`]))
+    : '<p class="muted">まだありません。</p>'}</section>
+  <section><h2>ディスクの監視（Prometheus）</h2>
+    <p class="muted">PVC の使用率と、Pod のディスク読み書き量を読みます。OpenShift では thanos-querier の URL を指定します。URL のホストは「ドメイン登録」が必要です。</p>
+    <div class="grid"><div><label for="dnm">表示名</label><input id="dnm"></div><div><label for="durl">Prometheus の URL</label><input id="durl" placeholder="http://localhost:8088"></div>
+      <div><label for="dns">プロジェクト</label><input id="dns"></div><div><label for="dpvc">PVC名の一部（空欄は全部）</label><input id="dpvc"></div>
+      <div><label for="dmax">使用率の上限（%、空欄は判定しない）</label><input id="dmax" type="number" min="1" max="100"></div>
+      <div><label for="dauth">認証ヘッダー（\${secret.名前} で指定）</label><input id="dauth" placeholder="Bearer \${secret.prometheus}"></div></div>
+    <div class="actions"><button type="button" id="dcheck">接続を確認</button><button type="button" class="primary" id="dadd">登録する</button><span id="dfound" class="muted" role="status"></span></div>
+    ${disks.length ? table(['表示名', 'URL', 'プロジェクト / PVC', '上限', '操作'], disks.map(d => [esc(d.name), esc(d.url), `${esc(d.namespace)} / ${esc(d.claim || '全部')}`,
+      d.maxUsedPercent == null ? '—' : d.maxUsedPercent + '%', `<a href="#" data-disk="${d.id}">削除</a>`])) : ''}</section>`;
+  const diskForm = () => ({name: $('dnm').value.trim(), url: $('durl').value.trim(), namespace: $('dns').value.trim(), claim: $('dpvc').value.trim(),
+    authorization: $('dauth').value.trim(), maxUsedPercent: $('dmax').value === '' ? null : Number($('dmax').value)});
+  $('dcheck').onclick = guard(async () => {
+    $('dfound').textContent = '確認中…';
+    try {
+      const n = await api('/disks/check', {method: 'POST', body: diskForm()});
+      $('dfound').textContent = `PVC ${n.usage}件、読み込み ${n.read} Pod、書き込み ${n.write} Pod の値を読めました。`;
+    } catch (e) { $('dfound').textContent = ''; throw e; }
+  });
+  $('dadd').onclick = guard(async () => { await api('/disks', {method: 'POST', body: diskForm()}); await pods(); });
+  view.querySelectorAll('[data-disk]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm('このディスクの監視を削除しますか？')) return;
+    await api('/disks/' + a.dataset.disk, {method: 'DELETE'});
+    await pods();
+  }));
+  const form = () => ({cluster: $('cl').value, namespace: $('ns').value.trim(), kind: $('kd').value, name: $('nm').value.trim(), role: $('rl').value});
+  const amount = (used, limit, unit) => `${used == null ? '—' : Math.round(used)} / ${limit == null ? '上限なし' : Math.round(limit)} ${unit}`;
+  $('check').onclick = guard(async () => {
+    $('found').textContent = '確認中…';
+    try {
+      const list = await api('/targets/check', {method: 'POST', body: form()});
+      $('found').innerHTML = list.length ? table(['Pod', '状態', 'CPU', 'メモリ'], list.map(p =>
+        [esc(p.name), esc(p.phase), amount(p.cpuMilli, p.cpuLimitMilli, 'm'), amount(p.memoryMiB, p.memoryLimitMiB, 'MiB')])) : 'Pod がありません。';
+    } catch (e) { $('found').textContent = ''; throw e; }
+  });
+  $('register').onclick = guard(async () => { await api('/targets', {method: 'POST', body: form()}); await pods(); });
+  view.querySelectorAll('[data-del]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm('この監視対象を削除しますか？')) return;
+    await api('/targets/' + a.dataset.del, {method: 'DELETE'});
+    await pods();
+  }));
+}
+
+/* ---- 定期実行 ---- */
+const WEEK = ['月', '火', '水', '木', '金', '土', '日'];
+
+/* 最後の実行の結果。前回より悪化した項目があれば数を添える */
+async function lastResult(s) {
+  if (!s.lastRunId) return '—';
+  const key = encodeURIComponent(s.lastRunId);
+  const r = await api('/reports/' + key).catch(() => null);
+  if (!r) return '実行中、または結果がありません';
+  const baselines = await api(`/reports/${key}/baselines`);
+  const base = baselines.length ? await api('/reports/' + encodeURIComponent(baselines[0].id)) : null;
+  const worse = base ? changes(r, base).filter(c => c.state === 'worse').length : 0;
+  return `<a href="#report/${r.id}">${r.passed ? '✓ 合格' : '<span class="ng">✕ 不合格</span>'}（上限 ${r.comfortableUsers}人）</a>`
+    + (worse ? `　<span class="bad">▼ 悪化 ${worse}件</span>` : '');
+}
+
+async function schedules(reportId) {
+  const list = await api('/schedules');
+  const results = await Promise.all(list.map(lastResult));
+  const base = reportId ? await api('/reports/' + encodeURIComponent(reportId)) : null;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  view.innerHTML = `<div><h1>定期実行</h1><div class="muted">レポートと同じ条件で、決めた曜日と時刻に試験を実行します。Gangi Performance Suite が起動している間だけ動き、止まっていた時間の分は実行しません。</div></div>
+  ${base ? `<section><h2>「${esc(base.scenarioName)}」を定期実行にする</h2>
+    <p class="muted">対象: ${esc(base.baseUrl)}　${base.config.startUsers}人から${base.config.maxUsers}人まで、${base.config.stepSeconds}秒ごと</p>
+    <label>曜日</label><div class="days">${WEEK.map((d, i) => `<label class="check"><input type="checkbox" name="day" value="${i + 1}" ${i < 5 ? 'checked' : ''}>${d}</label>`).join('')}</div>
+    <label for="at">時刻（${esc(zone)}）</label><input id="at" type="time" value="02:00" style="max-width:160px">
+    <label class="check"><input type="checkbox" id="ok">この対象に、人が見ていない時間でも自動で負荷をかけてよいことを確認しました（注文などの操作は実際に実行されます）</label>
+    <div class="actions"><button class="primary" id="add">登録</button></div></section>`
+    : '<p class="muted">追加するには、レポートの画面で「定期実行にする」を押します。</p>'}
+  <section><h2>登録済み</h2>${list.length ? table(['シナリオ', '曜日・時刻', '状態', '最後に時刻が来たとき', '最後の結果', '操作'], list.map((s, i) => [
+    esc(s.scenarioName), s.days.map(d => WEEK[d - 1]).join('') + ' ' + esc(s.time) + `<div class="muted">${esc(s.zone)}</div>`,
+    s.enabled ? '有効' : '停止中', esc((s.lastMessage || '—').replace('T', ' ')), results[i],
+    `<a href="#" data-toggle="${s.id}">${s.enabled ? '停止' : '再開'}</a>　<a href="#" data-del="${s.id}">削除</a>`]))
+    : '<p class="muted">まだありません。</p>'}</section>`;
+  if ($('add')) {
+    $('add').onclick = guard(async () => {
+      await api('/schedules', {method: 'POST', body: {reportId, time: $('at').value, zone, consent: $('ok').checked,
+        days: [...view.querySelectorAll('[name=day]:checked')].map(c => Number(c.value))}});
+      location.hash = 'schedules';
+    });
+  }
+  view.querySelectorAll('[data-toggle]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    const s = list.find(x => x.id === a.dataset.toggle);
+    await api(`/schedules/${s.id}/enabled`, {method: 'PUT', body: {enabled: !s.enabled}});
+    await schedules(reportId);
+  }));
+  view.querySelectorAll('[data-del]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm('この定期実行を削除しますか？')) return;
+    await api('/schedules/' + a.dataset.del, {method: 'DELETE'});
+    await schedules(reportId);
+  }));
+}
+
+/* ---- 設定 ---- */
+async function settings() {
+  const [list, ai] = await Promise.all([api('/clusters/registered'), api('/ai')]);
+  view.innerHTML = `<div><h1>設定</h1><div class="muted">Pod を監視するクラスタを登録します。対象のドメインは<a href="#domains">ドメイン登録</a>で登録します。</div></div>
+  <div><h2 style="margin:0 0 4px">監視するクラスタ</h2><div class="muted">このアプリが動くクラスタは登録不要です。</div></div>
+  <div class="cols"><section><h2>クラスタを登録する</h2>
+    <label for="cn">クラスタ名（英数字と -）</label><input id="cn" autocomplete="off">
+    <label for="cu">API の URL</label><input id="cu" placeholder="https://api.example.com:6443" autocomplete="off">
+    <label for="ct">トークン</label><input id="ct" type="password" autocomplete="new-password">
+    <label for="cc">CA 証明書（独自の認証局を使うクラスタの場合）</label><textarea id="cc" rows="5" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+    <p class="muted">同じ名前で保存すると上書きします。URL が同じなら、トークンと CA は空欄のままで前の値を使います。
+    保存したトークンは画面に表示しません。</p>
+    <div class="actions"><button class="primary" id="save">保存</button></div></section>
+  <section><h2>値の取り出し方</h2>
+    <p>監視されるクラスタに <code>deploy/external-monitor.yaml</code> を適用してから、そのクラスタに向けた <code>oc</code> で実行します。結果はクリップボードに入ります（macOS）。</p>
+    <p class="muted">API の URL</p><code>oc whoami --show-server | pbcopy</code>
+    <p class="muted">トークン（30日間有効）</p><code>oc create token kaidan-monitor -n quarkusdroneshop-demo --duration=720h | pbcopy</code>
+    <p class="muted">CA 証明書</p><code>oc get configmap kube-root-ca.crt -n quarkusdroneshop-demo -o jsonpath='{.data.ca\\.crt}' | pbcopy</code></section></div>
+  <section><h2>登録済み</h2><label for="cp">接続確認に使うプロジェクト</label><input id="cp" value="quarkusdroneshop-demo" style="max-width:320px">
+    ${list.length ? table(['名前', 'API の URL', 'CA', 'トークンの期限', '操作'], list.map(c => [esc(c.name), esc(c.url), c.hasCa ? 'あり' : 'なし',
+      c.expiresAt ? (new Date(c.expiresAt) < new Date() ? '<span class="ng">期限切れ</span> ' : '') + esc(new Date(c.expiresAt).toLocaleString('ja-JP')) : '不明',
+      `<a href="#" data-check="${esc(c.name)}">接続確認</a>　<a href="#" data-del="${esc(c.name)}">削除</a>`]))
+      : '<p class="muted">まだありません。</p>'}<div id="checked" role="status"></div></section>
+  <section><h2>AI評価の接続先（OpenAI 互換 API）</h2>
+    <p class="muted">レポートの評価に使う LLM を登録します。URL のホストは「ドメイン登録」が必要です。URL を空にして保存すると解除します。</p>
+    <div class="grid"><div><label for="aiUrl">URL（/v1 まで）</label><input id="aiUrl" value="${esc(ai.url)}" placeholder="https://qwen4.example.com/v1"></div>
+      <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
+      <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
+    <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>`;
+  const aiForm = () => ({url: $('aiUrl').value.trim(), model: $('aiModel').value.trim(), authorization: $('aiAuth').value.trim()});
+  $('aiCheck').onclick = guard(async () => {
+    $('aiFound').textContent = '確認中…';
+    try {
+      const models = await api('/ai/check', {method: 'POST', body: aiForm()});
+      $('aiFound').textContent = `接続できました。モデル: ${models.join('、') || 'なし'}`;
+    } catch (e) { $('aiFound').textContent = ''; throw e; }
+  });
+  $('aiSave').onclick = guard(async () => { await api('/ai', {method: 'PUT', body: aiForm()}); $('aiFound').textContent = '保存しました。'; });
+  $('save').onclick = guard(async () => {
+    const name = $('cn').value.trim();
+    if (!name) throw new Error('クラスタ名を入れてください');
+    await api('/clusters/' + encodeURIComponent(name), {method: 'PUT', body: {url: $('cu').value, token: $('ct').value, ca: $('cc').value}});
+    await settings();
+    $('checked').textContent = name + ' を保存しました。「接続確認」で確かめてください。';
+  });
+  view.querySelectorAll('[data-check]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    $('checked').textContent = '確認中…';
+    try {
+      const r = await api(`/clusters/${encodeURIComponent(a.dataset.check)}/check`, {method: 'POST', body: {namespace: $('cp').value.trim()}});
+      $('checked').textContent = `✓ ${a.dataset.check} に接続できました（Pod ${r.pods}個）`;
+    } catch (err) { $('checked').textContent = ''; throw err; }
+  }));
+  view.querySelectorAll('[data-del]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm(a.dataset.del + ' の接続情報を削除しますか？')) return;
+    await api('/clusters/' + encodeURIComponent(a.dataset.del), {method: 'DELETE'});
+    await settings();
+  }));
+}
+
+/* ---- テスト設定 ---- */
+/* values には目標人数を渡す */
+const TEST_KINDS = {
+  load: {label: '性能テスト', mode: 'normal', thinking: true, values: t => ({start: 10, max: t, lo: 10, hi: 10, sec: 60}),
+    note: '目標人数まで段階的に増やし、件/秒と応答時間を確かめます。表示系と更新系の基準は、シナリオの編集でステップごとに指定します。'},
+  stress: {label: '限界テスト', mode: 'limit', thinking: false, values: t => ({start: 10, max: Math.max(200, t * 4), lo: 20, hi: 40, sec: 30}),
+    note: '目標を超えるまで人数を増やして、限界を絞り込みます。壊れ方を続けて見る場合は「通常テスト」にして、自動停止を外します。'},
+  endurance: {label: '耐久テスト', mode: 'normal', thinking: true, values: t => ({start: t, max: t, lo: 1, hi: 1, sec: 3600}),
+    note: '目標人数のまま流し続けます（同じ人数で流す時間は最大86400秒＝24時間）。メモリの増え続けは、監視するPodを登録した場合に知らせます。途中で Gangi Performance Suite を再起動すると中断します。'}
+};
+
+/* 今から始めた場合の、時刻ごとの人数。限界探索の後半は人数が決まらないので帯で示す */
+function planChart(levels, step, extra) {
+  const start = new Date(), ramp = levels.length * step, total = ramp + extra;
+  const at = s => new Date(start.getTime() + s * 1000);
+  const hm = s => {
+    const d = at(s), time = d.toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit', ...(total < 600 ? {second: '2-digit'} : {})});
+    return d.toDateString() === start.toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+  };
+  const top = Math.max(...levels) * 1.15;
+  const x = s => 52 + 456 * s / total, y = u => 190 - 170 * u / top;
+  const points = levels.map((u, i) => `${x(i * step)},${y(u)} ${x((i + 1) * step)},${y(u)}`).join(' ');
+  const ticks = [0, .25, .5, .75, 1];
+  return `<svg viewBox="0 0 540 240" role="img" aria-label="開始から終了予定までの仮想ユーザー数">
+    ${[0, .5, 1].map(f => `<line x1="52" x2="508" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e1e6ea"/>
+      <text x="44" y="${y(top * f) + 4}" text-anchor="end" font-size="12" fill="#52606d">${Math.round(top * f)}人</text>`).join('')}
+    ${extra ? `<rect x="${x(ramp)}" y="20" width="${x(total) - x(ramp)}" height="170" fill="#c2510c" fill-opacity=".1"/>
+      <text x="${(x(ramp) + x(total)) / 2}" y="36" text-anchor="middle" font-size="12" fill="#8a4b00">限界調査（目安）</text>` : ''}
+    <polygon fill="#1b57b8" fill-opacity=".12" points="${x(0)},190 ${points} ${x(ramp)},190"/>
+    <polyline fill="none" stroke="#1b57b8" stroke-width="2.5" points="${points}"/>
+    ${levels.map((u, i) => `<rect x="${x(i * step)}" y="20" width="${x(step) - x(0)}" height="170" fill="transparent"><title>${hm(i * step)}〜${hm((i + 1) * step)}　${u}人</title></rect>`).join('')}
+    ${ticks.map(f => `<line x1="${x(total * f)}" x2="${x(total * f)}" y1="190" y2="195" stroke="#8593a0"/>
+      <text x="${x(total * f)}" y="210" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}" font-size="12" fill="#52606d">${hm(total * f)}</text>`).join('')}
+    <text x="52" y="232" font-size="12" fill="#16212c" font-weight="600">開始 ${hm(0)}</text>
+    <text x="508" y="232" text-anchor="end" font-size="12" fill="#16212c" font-weight="600">${extra ? '終了（最長の目安）' : '終了予定'} ${hm(total)}</text></svg>`;
+}
+
+async function test(id) {
+  const [list, targets] = await Promise.all([api('/scenarios'), api('/targets')]);
+  const disks = await api('/disks');
+  if (!list.length) { view.innerHTML = '<section>先に<a href="#scenarios">シナリオ</a>を登録してください。</section>'; return; }
+  const num = (label, key, value, step = 1) => `<div><label for="${key}">${label}</label><input id="${key}" type="number" min="0" step="${step}" value="${value}"></div>`;
+  view.innerHTML = `<div><h1>テスト実行</h1><div class="muted">段階的に人数を増やして、どこまで耐えられるかを調べます</div></div>
+  <section><h2>シナリオ</h2><p class="muted">複数選ぶと、仮想ユーザーが繰り返すたびに、割合に応じてランダムに選んで実行します。</p>
+    <div class="scroll"><table class="mix"><thead><tr><th scope="col">選択</th><th scope="col">シナリオ</th><th scope="col">対象</th><th scope="col">ステップ</th><th scope="col">実行割合</th></tr></thead>
+    <tbody>${[...list].sort((x, y) => hostOf(x.baseUrl).localeCompare(hostOf(y.baseUrl))).map(s => `<tr>
+      <td><input type="checkbox" class="sc" id="sc-${s.id}" value="${s.id}" ${s.id === (list.some(x => x.id === id) ? id : list[0].id) ? 'checked' : ''}></td>
+      <td><label for="sc-${s.id}">${esc(s.name)}</label></td><td class="muted">${esc(s.baseUrl)}</td><td>${s.steps.length}</td>
+      <td><span class="share"><input type="number" class="weight" min="1" max="100" data-for="${s.id}" aria-label="${esc(s.name)}の実行割合">%</span></td></tr>`).join('')}</tbody></table></div>
+    <p id="mixNote" class="muted"></p></section>
+  <section><h2>テストの種類</h2><div class="actions" style="margin:0">${Object.entries(TEST_KINDS).map(([k, v]) =>
+    `<button type="button" data-kind="${k}">${v.label}</button>`).join('')}</div>
+    <p class="muted" id="kindNote">選ぶと、下の設定が入ります。あとから変更できます。</p><div class="grid">
+    <label class="check"><input type="radio" name="mode" value="limit" checked>限界を探す（目標を超えるまで上げ、間を絞り込みます）</label>
+    <label class="check"><input type="radio" name="mode" value="normal">通常テスト（最大人数まで上げて終了します）</label></div></section>
+  <div class="cols">
+    <section><h2>負荷のかけ方</h2><div class="grid">${num('開始ユーザー数', 'start', 10)}${num('最大ユーザー数', 'max', 100)}
+      ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}</div>
+      <h2 style="margin-top:18px">シンキング時間</h2>
+      <label class="check"><input type="checkbox" id="think">シンキング時間を入れる</label>
+      <p class="muted">性能テストと耐久テストは入れる、限界テストは入れないが標準です。外すと、応答を受けたらすぐ次を送ります。同じ人数でも負荷が大きく増えます。秒数はシナリオの編集で指定します。</p>
+      <h2 style="margin-top:18px">完了時間</h2><div class="grid"><div><label for="mins">所要時間（分、空欄は指定しない）</label><input id="mins" type="number" min="1" max="1440"></div>
+      <div><label for="until">または終了時刻</label><input id="until" type="time"></div></div>
+      <p class="muted" id="finishNote">指定すると、間に合うように「同じ人数で流す時間」を自動で決め、時間になったら終了します。</p>
+      <div id="narrow"><h2 style="margin-top:18px">限界の絞り込み</h2>
+      <p class="muted">まず上の設定で人数を増やし、目標を超えたら、超えなかった人数との間を半分ずつ試して限界を探します。下の4つで、その探し方を決めます。</p>
+      ${[['prec', '限界を何人単位まで調べるか', 5, '人', '小さいほど細かく分かりますが、時間がかかります。5なら、限界を5人以内の誤差で求めます。'],
+         ['rep', '限界を何回測るか', 3, '回', '1〜5回。結果は、各回の限界の真ん中の値（中央値）です。'],
+         ['cool', '測り直す前に負荷を下げる時間', 10, '秒', '対象が落ち着くのを待ちます。0なら待ちません。'],
+         ['soak', '最後に限界の人数をかけ続ける時間', 0, '秒', '限界の人数で長く流しても目標内かを確かめます。0なら行いません。']]
+        .map(([key, label, value, unit, hint]) => `<div class="setting tip"><label for="${key}">${label} <span class="tipMark" aria-hidden="true">?</span></label>
+          <span class="unit"><input id="${key}" type="number" step="1" min="0" value="${value}" aria-describedby="${key}-hint">${unit}</span>
+          <span class="muted" id="${key}-hint">${hint}</span></div>`).join('')}
+      </div></section>
+    <section><h2>増え方のプレビュー</h2><div id="preview"></div><div id="planBox" class="planText"><h3>増え方の内容</h3><p id="planNote" class="summary" role="status"></p></div><div id="narrowBox" class="planText"><h3>限界調査内容</h3><p id="narrowNote" class="summary" role="status"></p></div>
+      <div class="actions"><button type="button" id="reroll">乱数を引き直す</button></div></section>
+    <section><h2>他ドメインへの影響（任意）</h2>
+      <p class="muted">負荷をかけないシナリオを1人だけ流し続け、負荷の前と負荷中の応答時間を比べます。応答が1.5倍かつ0.1秒以上遅くなる、エラーが増える、SLO を満たさない場合は不合格です。</p>
+      <div id="watchList">${list.map(s => `<label class="check"><input type="checkbox" class="watch" value="${s.id}">${esc(s.name)}（${esc(hostOf(s.baseUrl))}）</label>`).join('')}</div>
+      <div class="grid">${num('負荷の前に基準を測る時間（秒）', 'baseSec', 30)}</div></section>
+    <section><h2>コンシューマーラグ（任意）</h2>
+      <p class="muted">テストの間、3秒おきに読みます。取得元は Kafka Exporter の /metrics か、Prometheus の問い合わせ URL です（登録したドメインに限ります）。</p>
+      <div class="stepRow lagRow"><div><label for="lagUrl">取得元の URL（空欄は測らない）</label><input id="lagUrl" placeholder="http://localhost:8088/metrics"></div>
+        <div><label for="lagGroup">グループ名の一部（空欄は全部）</label><input id="lagGroup"></div>
+        <div><label for="lagMax">ラグの上限（件、空欄は判定しない）</label><input id="lagMax" type="number" min="0"></div></div>
+      <label for="lagAuth">認証ヘッダー（必要な場合。値は \${secret.名前} で指定）</label><input id="lagAuth" placeholder="Bearer \${secret.prometheus}"></section>
+    <section><h2>合格基準</h2><div class="grid"><div><label for="pct">応答時間の基準</label><select id="pct"><option value="95">p95（95%がこの時間内）</option><option value="90">p90（90%がこの時間内）</option></select></div>${num('応答時間（秒以内）', 'goal', 1, 0.1)}${num('エラー率（%未満）', 'err', 1, 0.1)}${num('目標人数（人以上）', 'tgt', 50)}</div>
+      <label class="check"><input type="checkbox" id="auto" checked>エラー率が10%を超えたら自動で停止する</label></section>
+    <section><h2>監視するPod</h2>${targets.map(t => `<label class="check"><input type="checkbox" class="target" value="${t.id}" checked>${esc(t.name)}（${roles[t.role]}、${esc(t.namespace)}）</label>`).join('')
+      || '<p class="muted">登録がありません。監視なしで実行します。</p>'}
+      ${disks.map(d => `<label class="check"><input type="checkbox" class="disk" value="${d.id}" checked>ディスク：${esc(d.name)}（${esc(d.namespace)}）</label>`).join('')}
+      <div class="actions"><a class="button" href="#pods">監視対象を登録</a></div></section>
+  </div>
+  <section><label class="check"><input type="checkbox" id="consent">対象は自分が管理している、または許可を得た環境です</label>
+    <div class="actions"><button class="primary" id="go">テストを開始</button></div></section>`;
+  const n = k => Number($(k).value);
+  const picked = () => [...view.querySelectorAll('.sc:checked')].map(c => c.value);
+  const weight = scenario => view.querySelector(`.weight[data-for="${scenario}"]`);
+  const mixNote = () => {
+    const ids = picked(), total = ids.reduce((sum, s) => sum + Number(weight(s).value), 0);
+    $('mixNote').innerHTML = !ids.length ? '<span class="ng">シナリオを選んでください</span>'
+      : ids.length === 1 ? '' : total === 100 ? '割合の合計：100%' : `<span class="ng">割合の合計が ${total}% です。100% にしてください</span>`;
+  };
+  // 選び直したら均等に割り振る。あとから数字を直せる
+  const share = () => {
+    const ids = picked(), even = Math.floor(100 / (ids.length || 1));
+    view.querySelectorAll('.sc').forEach(c => {
+      const w = weight(c.value), at = ids.indexOf(c.value);
+      w.value = at < 0 ? '' : at === 0 ? 100 - even * (ids.length - 1) : even;
+      // 1本だけなら 100% で固定
+      w.disabled = at < 0 || ids.length < 2;
+      c.closest('tr').classList.toggle('on', at >= 0);
+    });
+    mixNote();
+  };
+  view.querySelectorAll('.sc').forEach(c => c.onchange = share);
+  // 行のどこを押しても選べる
+  view.querySelectorAll('.mix tbody tr').forEach(row => row.onclick = e => {
+    if (!e.target.closest('input, label')) row.querySelector('.sc').click();
+  });
+  view.querySelectorAll('.weight').forEach(w => w.oninput = mixNote);
+  share();
+  const mode = () => view.querySelector('[name=mode]:checked').value;
+  // 指定がなければ 0。終了時刻は、過ぎていれば翌日とみなす
+  const limitSeconds = () => {
+    if ($('until').value) {
+      const [h, m] = $('until').value.split(':').map(Number), end = new Date();
+      end.setHours(h, m, 0, 0);
+      if (end <= new Date()) end.setDate(end.getDate() + 1);
+      return Math.round((end - new Date()) / 1000);
+    }
+    return Math.round(n('mins') * 60);
+  };
+  // 負荷レベルの数から、完了時間に収まる長さを決める
+  const fit = steps => {
+    const total = limitSeconds();
+    $('sec').readOnly = total > 0;
+    if (!total) return '';
+    const rounds = mode() === 'limit' ? n('rep') * 3 : 0;
+    const spare = total - (mode() === 'limit' ? rounds * n('cool') + n('soak') : 0);
+    const sec = Math.floor(spare / (steps + rounds));
+    $('sec').value = Math.max(1, sec);
+    return sec < 10 ? '<div class="ng">同じ人数で流す時間が10秒未満になり、結果が安定しません。完了時間を延ばすか、1回に増やす人数を大きくしてください</div>' : '';
+  };
+  const preview = async () => {
+    try {
+      const levels = await api(`/plan?start=${n('start')}&max=${n('max')}&min=${n('lo')}&inc=${n('hi')}&seed=${seed}`);
+      const warning = fit(levels.length);
+      // いまの値で何が起きるかを、1文で示す
+      $('narrowBox').hidden = mode() !== 'limit';
+      $('narrowNote').textContent = `目標を超えたら、誤差が${n('prec')}人以内になるまで絞り込みます。これを${n('rep')}回測り、`
+        + (n('cool') > 0 ? `測り直しの前に${n('cool')}秒、負荷を下げます。` : '続けて測り直します。')
+        + (n('soak') > 0 ? `最後に、限界の人数を${n('soak')}秒かけ続けます。` : '持続の確認は行いません。');
+      // 限界探索は途中で超過するので、時間は目安（絞り込みは1回あたり約3試行で見積もる）
+      const extra = n('rep') * 3 * (n('sec') + n('cool')) + n('soak');
+      const limit = mode() === 'limit';
+      const time = limit ? `最長の目安 ${clock(levels.length * n('sec') + extra)}` : `所要時間 ${clock(levels.length * n('sec'))}`;
+      const by = n('lo') === n('hi') ? `${n('lo')}人ずつ` : `${n('lo')}〜${n('hi')}人ずつ`;
+      const rise = n('start') >= n('max') ? `${n('max')}人のまま流します。` : `${n('start')}人から始め、${n('sec')}秒ごとに${by}増やします。`;
+      const goal = `応答時間 p${n('pct')} が${n('goal')}秒以下、エラー率が${n('err')}%未満`;
+      $('planNote').textContent = rise
+        + (limit ? `目標（${goal}）を超えるまで、最大${n('max')}人まで上げます。負荷レベルは最大${levels.length}段階、最長の目安は${clock(levels.length * n('sec') + extra)}です。`
+          : `${n('start') >= n('max') ? '' : `${n('max')}人まで上げて終了します。`}負荷レベルは${levels.length}段階、所要時間は${clock(levels.length * n('sec'))}です。${goal}なら合格です。`)
+        + ($('think').checked ? 'シンキング時間を入れます。' : 'シンキング時間は入れません。')
+        + ($('auto').checked ? 'エラー率が10%を超えたら、途中で停止します。' : '');
+      $('preview').innerHTML = `<div>負荷レベル ${levels.length}段階　${time}</div>
+        ${warning}
+        ${n('sec') > 0 ? planChart(levels, n('sec'), limit ? extra : 0) : ''}
+        <div class="muted">人数の変化：${levels.length > 14 ? levels.slice(0, 12).join(' → ') + ' → … → ' + levels.at(-1) : levels.join(' → ')}</div>`;
+    } catch (e) { $('preview').textContent = e.message; }
+  };
+  view.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => {
+    const kind = TEST_KINDS[b.dataset.kind];
+    view.querySelector(`[name=mode][value=${kind.mode}]`).checked = true;
+    Object.entries(kind.values(n('tgt') || 50)).forEach(([k, v]) => $(k).value = v);
+    $('think').checked = kind.thinking;
+    $('kindNote').textContent = kind.note;
+    view.querySelectorAll('[data-kind]').forEach(o => o.classList.toggle('primary', o === b));
+    $('narrow').hidden = mode() !== 'limit';
+    preview();
+  });
+  ['start', 'max', 'lo', 'hi', 'sec', 'prec', 'rep', 'cool', 'soak', 'goal', 'err'].forEach(k => $(k).oninput = preview);
+  ['pct', 'think', 'auto'].forEach(k => $(k).addEventListener('change', preview));
+  $('mins').oninput = () => { $('until').value = ''; preview(); };
+  $('until').oninput = () => { $('mins').value = ''; preview(); };
+  view.querySelectorAll('[name=mode]').forEach(r => r.onchange = () => {
+    $('think').checked = mode() !== 'limit';
+    $('narrow').hidden = mode() !== 'limit';
+    preview();
+  });
+  $('reroll').onclick = () => { seed = Math.floor(Math.random() * 1e9); preview(); };
+  $('go').onclick = guard(async () => {
+    // 終了時刻の指定は、開始を押した時点からの長さにする
+    await preview();
+    const maxSeconds = limitSeconds();
+    const ids = picked();
+    if (!ids.length) throw new Error('シナリオを選んでください');
+    const mix = ids.length > 1 ? ids.map(s => ({scenarioId: s, weight: Number(weight(s).value)})) : [];
+    if (mix.length && mix.reduce((sum, m) => sum + m.weight, 0) !== 100) throw new Error('シナリオの割合の合計を 100% にしてください');
+    const watchIds = [...view.querySelectorAll('.watch:checked')].map(c => c.value);
+    if (watchIds.some(w => ids.includes(w))) throw new Error('影響を見るシナリオは、負荷をかけるシナリオと別のものを選んでください');
+    const lag = $('lagUrl').value.trim() ? {url: $('lagUrl').value.trim(), group: $('lagGroup').value,
+      maxLag: $('lagMax').value === '' ? null : n('lagMax'), headers: $('lagAuth').value.trim() ? {Authorization: $('lagAuth').value.trim()} : {}} : null;
+    await api('/run', {method: 'POST', body: {diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lag, scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
+      minIncrement: n('lo'), maxIncrement: n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
+      maxErrorPercent: n('err'), targetUsers: n('tgt'), autoStop: $('auto').checked, consent: $('consent').checked,
+      targetIds: [...view.querySelectorAll('.target:checked')].map(c => c.value),
+      mode: mode(), precision: n('prec'), repeats: n('rep'), cooldownSeconds: n('cool'), soakSeconds: n('soak')}});
+    location.hash = 'running';
+  });
+  await preview();
+  // 開始時刻は「今」なので、画面を開いている間は進める
+  clearInterval(timer);
+  timer = setInterval(() => { if ($('preview')) preview(); else clearInterval(timer); }, 30000);
+}
+
+/* ---- 実行中 ---- */
+async function running() {
+  view.innerHTML = `<div><h1 id="title">実行状況</h1><div class="muted" id="sub"></div></div>
+    <section id="controls" hidden><div id="manual"><div class="manualRow"><label for="now">人数を手動で変える</label><input id="now" type="number" min="1"><button id="apply">適用</button></div>
+      <div class="actions"><button id="hold"></button>
+      <span class="muted">保持中は、自動の増加が止まります</span></div></div>
+      <div class="actions"><button class="primary" id="stop">停止</button></div></section>
+    <div id="live"></div>`;
+  let status = null;
+  const control = body => guard(async () => { await api('/run/control', {method: 'POST', body}); await refresh(); });
+  $('apply').onclick = () => control({users: Number($('now').value)})();
+  $('hold').onclick = () => control({hold: !status.hold})();
+  $('stop').onclick = () => control({stop: true})();
+  const refresh = async () => {
+    status = await api('/run');
+    if (!$('live')) return;
+    if (!status) { $('live').innerHTML = '<section>実行中のテストはありません。</section>'; return; }
+    const last = status.series.at(-1) || {p95Ms: 0, rps: 0, errorPercent: 0};
+    const limit = status.mode === 'limit';
+    $('manual').hidden = limit;
+    $('title').textContent = status.running ? (limit ? (status.phase === '粗く探す' ? '実行中' : `実行中：${status.phase || '準備中'}`) : `実行中（負荷レベル ${status.stage}）`) : status.finished ? '終了しました' : '停止処理中';
+    $('sub').textContent = `${status.scenarioName}　経過 ${clock(status.elapsedSeconds)}` + (limit && status.running && status.note ? `　${status.note}` : !limit && status.running && status.note ? `　${status.note}` : '') + (status.stopReason ? `　${status.stopReason}` : '');
+    if (status.running && status.remainingSeconds != null) {
+      const at = new Date(Date.now() + status.remainingSeconds * 1000).toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'});
+      $('sub').textContent += status.remainingExact ? `　完了予定 ${at}（あと ${clock(status.remainingSeconds)}）`
+        : `　完了の目安 ${at}ごろ（あと約 ${clock(status.remainingSeconds)}）`;
+    }
+    $('controls').hidden = !status.running;
+    $('hold').textContent = status.hold ? '保持を解除' : 'この人数で保持';
+    const card = (label, value, note, key) => `<div><div class="muted">${label}</div><div class="big">${value}</div><div class="muted">${note || ''}</div>${key ? spark(status.series.map(p => p[key])) : ''}</div>`;
+    const goal = status.config.goalP95Seconds * 1000;
+    const pn = status.config.percentile, pk = `p${pn}Ms`;
+    $('live').innerHTML = `<section class="grid">
+      ${card('現在の仮想ユーザー', status.users, `最大 ${status.maxUsers}人`, 'users')}
+      ${limit ? '' : card('次に人数が増えるまで', status.running && !status.hold ? status.nextInSeconds + '秒' : '—')}
+      ${card(`応答時間 p${pn}`, ((last[pk] || 0) / 1000).toFixed(2) + '秒', last[pk] > goal ? '<span class="ng">▲ 目標を超過</span>' : `目標 ${status.config.goalP95Seconds}秒`, pk)}
+      ${card('処理件数', last.rps + '件/秒', '直近1秒', 'rps')}
+      ${card('エラー率', last.errorPercent + '%', '', 'errorPercent')}
+      ${status.lag == null ? '' : card('コンシューマーラグ', num(status.lag) + '件', '合計')}</section>
+      <div style="margin-top:24px">${status.series.length ? loadCharts(status.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100})),
+        {goal: status.config.goalP95Seconds, pk, pn, requests: status.requests, failed: status.failed, pageViews: status.pageViews, runs: status.scenarioRuns})
+        : '<section><p class="muted">最初の値を待っています…</p></section>'}</div>
+      ${status.monitors.length ? `<section style="margin-top:24px"><h2>監視中のPod</h2>${table(['対象', '役割', 'Pod数', 'CPU（上限比）', 'メモリ（上限比）', '再起動', '状態'], status.monitors.map(m => {
+        const s = m.samples.at(-1) || {};
+        const busy = s.cpuMax >= 90 || s.memoryMax >= 90;
+        return [esc(m.name), roles[m.role], s.pods ?? '—', percent(s.cpuAvg, s.cpuMilli, 'm'), percent(s.memoryAvg, s.memoryMiB, 'MiB'), m.restarts + '回',
+          m.error ? `<span class="ng">${esc(m.error)}</span>` : busy ? '<span class="ng">▲ 逼迫</span>' : m.samples.length ? '取得中' : '取得待ち'];
+      }))}<p class="muted">クラスタの監視値は数十秒おきに更新されます。CPU とメモリは Pod の平均です。</p></section>
+      <div class="cols" style="margin-top:24px">${usageChart('CPU使用率の推移（上限比、%）', status.monitors, 'cpuAvg')}${usageChart('メモリ使用率の推移（上限比、%）', status.monitors, 'memoryAvg')}</div>`
+      : '<section style="margin-top:24px"><h2>監視中のPod</h2><p class="muted">監視するPodがありません。「監視Pod」で登録し、テスト実行の画面で選ぶと、Pod数・CPU・メモリ・再起動を表示します。</p></section>'}
+      ${diskResults({disks: status.disks})}
+      ${Object.keys(status.errors).length ? `<section style="margin-top:24px"><h2>エラー</h2>${table(['内容', '件数'], Object.entries(status.errors).map(([k, v]) => [esc(k), v]))}</section>` : ''}
+      ${status.finished ? `<div class="actions"><a class="button" href="#report/${status.id}">レポートを見る</a></div>` : ''}`;
+    bindCharts($('live'));
+    if (status.finished) { clearInterval(timer); }
+  };
+  await refresh();
+  if (!status || !status.finished) timer = setInterval(() => refresh().catch(e => say(e.message)), 1000);
+}
+
+/* ---- レポート ---- */
+async function reports() {
+  const list = await api('/reports');
+  view.innerHTML = `<h1>レポート</h1><section>${list.length ? `<p class="muted">2件を選ぶと比較できます。レポート名は、入力して「登録」か Enter で変えられます。</p>
+    <div class="actions" style="margin:0 0 12px"><button type="button" id="cmp" disabled>選んだ2件を比較</button><button type="button" id="del" disabled>選んだレポートを削除</button></div>
+    ${table(['選択', '開始日時', 'レポート名（空欄はシナリオ名）', '判定', '快適に使える上限'], list.map(r => [
+      `<input type="checkbox" class="pickReport" value="${r.id}" aria-label="${esc(reportName(r))} を選ぶ">`,
+      `<a href="#report/${r.id}">${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}</a>`,
+      `<span class="rowName"><input type="text" maxlength="100" data-name="${r.id}" value="${esc(r.title || '')}" placeholder="${esc(r.scenarioName)}" aria-label="レポート名"><button type="button" data-save="${r.id}">登録</button></span>`,
+      r.passed ? '✓ 合格' : '<span class="ng">✕ 不合格</span>', r.comfortableUsers + '人']))}` : '<p class="muted">まだありません。</p>'}</section>`;
+  if (!list.length) return;
+  const picked = () => [...view.querySelectorAll('.pickReport:checked')].map(c => c.value);
+  // 行のどこを押してもレポートを開く。選択の欄と、名前の入力・登録は除く
+  view.querySelectorAll('.pickReport').forEach(box => {
+    const row = box.closest('tr');
+    row.classList.add('openRow');
+    row.onclick = e => {
+      if (e.target.closest('a, input, button') || e.target.closest('td') === row.cells[0] || getSelection().toString()) return;
+      location.hash = 'report/' + box.value;
+    };
+  });
+  view.querySelectorAll('[data-save]').forEach(button => {
+    const input = view.querySelector(`[data-name="${button.dataset.save}"]`);
+    // 一覧は描き直さないので、ほかの行の入力と選択は残る
+    const save = guard(async () => {
+      const saved = await api(`/reports/${button.dataset.save}/title`, {method: 'PUT', body: {title: input.value}});
+      input.value = saved.title;
+      button.textContent = '登録しました';
+    });
+    button.onclick = save;
+    input.oninput = () => { button.textContent = '登録'; };
+    input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) save(); };
+  });
+  view.querySelectorAll('.pickReport').forEach(c => c.onchange = () => {
+    $('cmp').disabled = picked().length !== 2;
+    $('del').disabled = !picked().length;
+  });
+  // 一覧は新しい順なので、下の行が「前」になる
+  $('cmp').onclick = () => { const [newer, older] = picked(); location.hash = `compare/${older}~${newer}`; };
+  $('del').onclick = guard(async () => {
+    const ids = picked();
+    if (!confirm(`レポート ${ids.length}件を削除します。元に戻せません。よろしいですか？`)) return;
+    for (const id of ids) await api('/reports/' + id, {method: 'DELETE'});
+    await reports();
+  });
+}
+
+/* 選んだ2件の比較。シナリオが違っても並べられる */
+async function compare(pair) {
+  const [a, b] = (pair || '').split('~');
+  if (!a || !b) { location.hash = 'reports'; return; }
+  const [base, r] = await Promise.all([api('/reports/' + encodeURIComponent(a)), api('/reports/' + encodeURIComponent(b))]);
+  const same = base.scenarioName === r.scenarioName && base.baseUrl === r.baseUrl;
+  view.innerHTML = `<div><h1>レポートの比較</h1></div><div class="actions" style="margin:0 0 12px"><a class="button" href="#reports">一覧に戻る</a></div>
+    ${same ? '' : '<div class="alert">▲ シナリオか対象が違うレポートです。差は、内容の違いによる可能性があります。</div>'}
+    ${compareHtml(r, base, changes(r, base), ['前', '後'])}`;
+}
+
+/* レポート画面からの削除。名前は一覧で変える */
+function reportManage(r) {
+  // 書き出しのボタンと同じ列の右端に置く
+  view.querySelector('.actions').insertAdjacentHTML('beforeend', '<span class="manage"><a class="button" href="#reports">一覧に戻る</a><button type="button" id="rdel">このレポートを削除</button></span>');
+  $('rdel').onclick = guard(async () => {
+    if (!confirm('このレポートを削除します。元に戻せません。よろしいですか？')) return;
+    await api('/reports/' + r.id, {method: 'DELETE'});
+    location.hash = 'reports';
+  });
+}
+
+/* データプロダクトの結果を OpenMetadata に書く。内容を見せてから、押したときだけ送る */
+function catalogPanel(r) {
+  if (!(r.products || []).length) return;
+  const pane = view.querySelector('[data-pane="summary"]');
+  pane.insertAdjacentHTML('beforeend', `<section><h2>カタログに反映（OpenMetadata）</h2>
+    <p class="muted">同じ名前のデータプロダクトの、カスタムプロパティ loadTestResult に結果を書きます。トークンは環境変数 KAIDAN_SECRET_OPENMETADATA から読みます。</p>
+    <label for="omUrl">OpenMetadata の URL（登録したドメイン）</label><input id="omUrl" placeholder="http://localhost:8088">
+    <div class="actions"><button type="button" id="omShow">内容を確認</button><button type="button" id="omSend" disabled>カタログに反映</button></div>
+    <div id="omResult" role="status"></div></section>`);
+  const call = async send => {
+    const list = await api(`/reports/${r.id}/catalog`, {method: 'POST', body: {url: $('omUrl').value.trim(), send}});
+    $('omResult').innerHTML = list.map(e => `<p><b>${esc(e.product)}</b>　<span class="st ${e.ok ? 'st-ok' : 'st-ng'}">${esc(e.message)}</span></p><pre>${esc(e.text)}</pre>`).join('');
+  };
+  $('omUrl').oninput = () => { $('omSend').disabled = true; };
+  $('omShow').onclick = guard(async () => { await call(false); $('omSend').disabled = false; });
+  $('omSend').onclick = guard(async () => {
+    if (confirm(`${$('omUrl').value.trim()} のデータプロダクトに書き込みます。よろしいですか？`)) await call(true);
+  });
+}
+
+/* AI による評価。押したときだけ、レポートの内容を登録した接続先に送る */
+function aiHtml(review) {
+  const level = v => `<span class="st ${v === '高' ? 'st-ng' : v === '中' ? 'st-other' : 'st-ok'}">${esc(v || '—')}</span>`;
+  return `<p class="aiText">${esc(review.evaluation)}</p>
+    ${review.issues.length ? `<h3>問題点</h3>${table(['重要度', '問題点', '根拠'], review.issues.map(i => [level(i.severity), esc(i.title), esc(i.evidence)]))}` : ''}
+    ${review.actions.length ? `<h3>次のアクション</h3>${table(['優先度', 'アクション', '手順', '確認できること'], review.actions.map(a => [level(a.priority), esc(a.title), esc(a.detail), esc(a.expected)]))}` : ''}
+    <p class="muted">${esc(review.model)}　${esc(new Date(review.createdAt).toLocaleString('ja-JP'))}。AI の回答には誤りがありえます。数値はレポートで確かめてください。</p>`;
+}
+
+async function aiPanel(r) {
+  const pane = view.querySelector('[data-pane="summary"]');
+  pane.firstElementChild.insertAdjacentHTML('afterend', `<section id="ai"><h2>AI評価</h2><div id="aiResult" role="status"></div>
+    <div class="actions"><button type="button" class="primary" id="aiRun">AI で評価する</button><button type="button" id="aiInput">送る内容を確認</button></div>
+    <div id="aiSent"></div></section>`);
+  const box = $('aiResult'), run = $('aiRun');
+  const show = review => { box.innerHTML = aiHtml(review); run.textContent = 'もう一度評価する'; };
+  $('aiInput').onclick = guard(async () => {
+    const res = await api(`/reports/${r.id}/ai`, {method: 'POST', body: {send: false}});
+    $('aiSent').innerHTML = `<pre class="aiInput">${esc(res.input)}</pre>`;
+  });
+  run.onclick = guard(async () => {
+    run.disabled = true;
+    box.innerHTML = '<p class="muted">評価しています。数分かかることがあります…</p>';
+    try {
+      show((await api(`/reports/${r.id}/ai`, {method: 'POST', body: {send: true}})).review);
+    } catch (e) { box.innerHTML = ''; throw e; } finally { run.disabled = false; }
+  });
+  const [config, saved] = await Promise.all([api('/ai'), api(`/reports/${r.id}/ai`)]);
+  if (saved.review) show(saved.review);
+  else if (!config.url) box.innerHTML = '<p class="muted">接続先が未登録です。<a href="#settings">設定</a>で登録してください。</p>';
+}
+
+async function report(id) {
+  const get = key => api('/reports/' + encodeURIComponent(key));
+  const [r, baselines] = await Promise.all([get(id), api(`/reports/${encodeURIComponent(id)}/baselines`)]);
+  const exports = ['csv', 'html', 'junit'].map(f => `<a class="button" href="/api/reports/${r.id}/export?format=${f}">${f === 'junit' ? 'JUnit' : f.toUpperCase()}</a>`).join('');
+  const picker = baselines.length ? `<label class="picker">比べるレポート <select id="base"><option value="">なし</option>${baselines.map(b =>
+    `<option value="${b.id}">${esc(new Date(b.startedAt).toLocaleString('ja-JP'))}（${esc(b.title ? b.title + '、' : '')}上限 ${b.comfortableUsers}人）</option>`).join('')}</select></label>` : '';
+  const show = async baseId => {
+    const base = baseId ? await get(baseId) : null;
+    view.innerHTML = reportHtml(r, exports + '<a class="button" href="#test">もう一度テスト</a>' + `<a class="button" href="#schedules/${r.id}">定期実行にする</a>` + picker, base);
+    catalogPanel(r);
+    aiPanel(r);
+    reportManage(r);
+    bindTabs(view);
+    if (!$('base')) return;
+    $('base').value = baseId;
+    $('base').onchange = guard(async () => {
+      await show($('base').value);
+      view.querySelector('[data-tab=compare]')?.click();
+    });
+  };
+  await show('');
+}
+
+const routes = {domains, scenarios, preview, edit, pods, test, running, report, reports, compare, settings, schedules};
+const route = guard(async () => {
+  clearInterval(timer);
+  const [name, id] = location.hash.slice(1).split('/');
+  document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + name));
+  await (routes[name] || scenarios)(id);
+});
+window.onhashchange = route;
+route();

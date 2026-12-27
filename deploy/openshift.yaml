@@ -1,0 +1,178 @@
+# oc new-project kaidan-load してから適用する。負荷をかける対象とは別のクラスタか別ノードに置くのがおすすめです。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kaidan-load
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kaidan-load
+data:
+  # 負荷をかけてよいホスト（カンマ区切り）。環境に合わせて書き換える
+  KAIDAN_ALLOWED_HOSTS: web-quarkusdroneshop-demo.apps.ocp.rsghw.sandbox3304.opentlc.com
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kaidan-load-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: kaidan-load
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: kaidan-load
+spec:
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy: {}
+  output:
+    to:
+      kind: ImageStreamTag
+      name: kaidan-load:latest
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: kaidan-recorder
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: kaidan-recorder
+spec:
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy: {}
+  output:
+    to:
+      kind: ImageStreamTag
+      name: kaidan-recorder:latest
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kaidan-load
+  labels:
+    app.kubernetes.io/name: kaidan-load
+  annotations:
+    image.openshift.io/triggers: >-
+      [{"from":{"kind":"ImageStreamTag","name":"kaidan-load:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"kaidan-load\")].image"},
+       {"from":{"kind":"ImageStreamTag","name":"kaidan-recorder:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"recorder\")].image"}]
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kaidan-load
+  template:
+    metadata:
+      labels:
+        app: kaidan-load
+    spec:
+      serviceAccountName: kaidan-load
+      # 記録用ブラウザに認証トークンを渡さないため、自動では付けず、本体にだけ下で付ける
+      automountServiceAccountToken: false
+      containers:
+        - name: kaidan-load
+          image: kaidan-load:latest
+          ports:
+            - containerPort: 8089
+          envFrom:
+            - configMapRef:
+                name: kaidan-load
+            # シナリオの ${secret.password} は KAIDAN_SECRET_PASSWORD を読む
+            - secretRef:
+                name: kaidan-load-scenario
+                optional: true
+          env:
+            - name: KAIDAN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kaidan-load-auth
+                  key: password
+          resources:
+            requests: {cpu: "1", memory: 1Gi}
+            limits: {cpu: "4", memory: 4Gi}
+          readinessProbe:
+            httpGet: {path: /q/health/ready, port: 8089}
+          livenessProbe:
+            httpGet: {path: /q/health/live, port: 8089}
+          volumeMounts:
+            - name: sa-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            - name: data
+              mountPath: /deployments/data
+            - name: clusters
+              mountPath: /etc/kaidan/clusters
+              readOnly: true
+        # 画面操作を記録するブラウザ。127.0.0.1 だけで待ち受けるので、本体からしか使えない
+        - name: recorder
+          image: kaidan-recorder:latest
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 512Mi}
+        - name: sa-token
+          projected:
+            sources:
+              - serviceAccountToken: {path: token}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+        - name: data
+          persistentVolumeClaim:
+            claimName: kaidan-load-data
+        # 別クラスタを監視する場合だけ作る: <名前>.url / <名前>.token / <名前>.ca.crt
+        - name: clusters
+          secret:
+            secretName: kaidan-load-clusters
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kaidan-load
+spec:
+  selector:
+    app: kaidan-load
+  ports:
+    - name: http
+      port: 8089
+      targetPort: 8089
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: kaidan-load
+spec:
+  to:
+    kind: Service
+    name: kaidan-load
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
