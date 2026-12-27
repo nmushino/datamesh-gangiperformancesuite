@@ -68,11 +68,25 @@ async function domains() {
     <div class="actions"><button class="primary" id="addHost">ドメインを登録</button></div></section>
   <section class="scenarios"><h2>登録済みドメイン <span class="count">${hosts.length}件</span></h2>
     ${hosts.length ? table(['ドメイン', 'メモ', 'シナリオ', '登録日時', '操作'], hosts.map(h => [`<strong>${esc(h.host)}</strong>`, esc(h.note),
-      `<span class="steps">${list.filter(x => covers(h.host, hostOf(x.baseUrl))).length}</span>`,
+      `<button type="button" class="steps" data-list="${esc(h.host)}" aria-label="${esc(h.host)} の登録済みシナリオを表示">${list.filter(x => covers(h.host, hostOf(x.baseUrl))).length}件 一覧</button>`,
       h.addedAt ? esc(new Date(h.addedAt).toLocaleString('ja-JP')) : '—',
       `<span class="ops"><a class="op primary" href="#scenarios/${encodeURIComponent(h.host)}">${icon('edit')}シナリオ作成</a>${h.fixed
         ? '<span class="muted">起動時の指定</span>' : `<a class="op danger" href="#" data-unhost="${esc(h.host)}">${icon('remove')}削除</a>`}</span>`]))
-      : '<p class="muted">まだありません。上の欄で登録してください。</p>'}</section>`;
+      : '<p class="muted">まだありません。上の欄で登録してください。</p>'}</section>
+  <dialog id="scenarioDialog" class="wide" aria-label="登録済みシナリオ"></dialog>`;
+  view.querySelectorAll('[data-list]').forEach(b => b.onclick = () => {
+    const host = b.dataset.list, dialog = $('scenarioDialog');
+    const found = list.filter(x => covers(host, hostOf(x.baseUrl)));
+    dialog.innerHTML = `<h2>登録済みシナリオ（${esc(host)}） <span class="count">${found.length}件</span></h2>${found.length ? table(['名前', '対象', 'ステップ', '操作'], found.map(x => [
+        `<strong>${esc(x.name)}</strong>`, `<span class="muted">${esc(x.baseUrl)}</span>`, x.steps.length,
+        `<span class="ops"><a class="op primary" href="#test/${x.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${x.id}">${icon('preview')}プレビュー</a><a class="op" href="#edit/${x.id}">${icon('edit')}編集</a></span>`]))
+      : '<p class="muted">このドメインのシナリオは、まだありません。</p>'}
+      <div class="actions"><a class="button" href="#scenarios/${encodeURIComponent(host)}">シナリオ作成</a><button type="button" id="closeList">閉じる</button></div>`;
+    $('closeList').onclick = () => dialog.close();
+    // 外側を押しても閉じる
+    dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
+    dialog.showModal();
+  });
   $('addHost').onclick = guard(async () => {
     await api('/hosts', {method: 'POST', body: {host: $('hh').value, note: $('hm').value, consent: $('hc').checked}});
     await domains();
