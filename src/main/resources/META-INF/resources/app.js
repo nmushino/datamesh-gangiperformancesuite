@@ -7,9 +7,11 @@ let seed = Math.floor(Math.random() * 1e9);
 async function api(path, options = {}) {
   const res = await fetch('/api' + path, {
     method: options.method || 'GET',
-    headers: {'Content-Type': 'application/json', 'X-Kaidan': '1'},
+    headers: {'Content-Type': 'application/json', 'X-Kaidan': '1', 'X-Requested-With': 'JavaScript'},
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
   });
+  // ログインの期限が切れたら、読み込み直してログイン画面へ
+  if (res.status === 499) { location.reload(); throw new Error('ログインし直します'); }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && data.message) || 'HTTP ' + res.status);
@@ -1147,3 +1149,10 @@ const route = guard(async () => {
 });
 window.onhashchange = route;
 route();
+
+/* Keycloak でログインしているときだけ、ログアウトを出す */
+api('/me').then(me => {
+  if (!me.user) return;
+  $('logout').hidden = false;
+  $('logout').title = me.user;
+}).catch(() => {});

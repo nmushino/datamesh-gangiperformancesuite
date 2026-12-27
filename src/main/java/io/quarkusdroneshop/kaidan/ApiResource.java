@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import io.quarkus.security.identity.SecurityIdentity;
+
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
@@ -33,6 +35,9 @@ import io.smallrye.common.annotation.Blocking;
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 public class ApiResource {
+    @Inject
+    SecurityIdentity identity;
+
     @Inject
     Store store;
 
@@ -439,6 +444,16 @@ public class ApiResource {
     public void deleteReport(@PathParam("id") String id) {
         store.delete("reports", reportKey(report(id)));
         store.delete("aireviews", id);
+    }
+
+    /** Keycloak でログインしている利用者。使わない構成では null。 */
+    @GET
+    @Path("/me")
+    public Me me() {
+        return new Me(identity.isAnonymous() ? null : identity.getPrincipal().getName());
+    }
+
+    public record Me(String user) {
     }
 
     @GET

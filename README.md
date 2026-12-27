@@ -181,8 +181,12 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 oc new-project kaidan-load
 ```
 
+OpenShift では Keycloak でログインします。Keycloak にクライアント（confidential、リダイレクト先 `https://<Route のホスト>/*`）を作り、
+接続情報を Secret `kaidan-load-oidc` に入れます。`KAIDAN_OIDC_ROLE` を足すと、そのレルムロールを持つ人だけが使えます。
+Secret が無いと起動しません。quarkusdroneshop-ansible の `gangi` ステージは、この設定を自動で行います。
+
 ```bash
-oc create secret generic kaidan-load-auth --from-literal=password='<決めたパスワード>'
+oc create secret generic kaidan-load-oidc --from-literal=KAIDAN_OIDC_ISSUER=https://<Keycloak>/realms/<レルム> --from-literal=KAIDAN_OIDC_CLIENT_SECRET='<クライアントの秘密の値>'
 ```
 
 ```bash
@@ -219,7 +223,7 @@ oc apply -f deploy/external-monitor.yaml
 手元で動かすときは、`oc proxy` を使い `KAIDAN_KUBE_URL=http://127.0.0.1:8001` を指定します。
 `oc proxy` はログイン中の権限をそのまま手元に公開するので、使い終わったら止めてください。
 
-画面のログインはユーザー `kaidan` と、上で決めたパスワードです。
+画面は Keycloak のユーザーでログインします（手元の Podman では、ログインはありません）。
 
 ## できること
 

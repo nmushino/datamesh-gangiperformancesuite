@@ -95,16 +95,17 @@ spec:
           envFrom:
             - configMapRef:
                 name: kaidan-load
+            - secretRef:
+                name: kaidan-load-oidc
             # シナリオの ${secret.password} は KAIDAN_SECRET_PASSWORD を読む
             - secretRef:
                 name: kaidan-load-scenario
                 optional: true
           env:
-            - name: KAIDAN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: kaidan-load-auth
-                  key: password
+            # Keycloak でログインする。接続情報は Secret kaidan-load-oidc
+            # （KAIDAN_OIDC_ISSUER、KAIDAN_OIDC_CLIENT_SECRET、必要なら KAIDAN_OIDC_CLIENT_ID と KAIDAN_OIDC_ROLE）
+            - name: QUARKUS_PROFILE
+              value: keycloak
           resources:
             requests: {cpu: "1", memory: 1Gi}
             limits: {cpu: "4", memory: 4Gi}
