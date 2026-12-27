@@ -22,7 +22,7 @@ public final class Monitoring {
     }
 
     /** 1回分の値。Avg は Pod の平均、Max は一番高い Pod（上限に対する割合）。 */
-    public record Sample(int second, int users, int pods, Double cpuAvg, Double cpuMax, Double memoryAvg,
+    public record Sample(double second, int users, int pods, Double cpuAvg, Double cpuMax, Double memoryAvg,
             Double memoryMax, double cpuMilli, double memoryMiB, Double heapMiB, Double heapPercent,
             Double gcPercent, Double threads, Double serverRps, Double serverMs) {
     }
@@ -42,6 +42,14 @@ public final class Monitoring {
                 && (at(r.cpuMax(), WARN) || at(r.memoryMax(), HIGH)));
     }
 
+    /** GC の割合の、約10秒の平均の最大。短い間隔の値をそのまま使うと、一度の GC で判定が出てしまう。 */
+    static java.util.Optional<Double> sustainedGc(List<Sample> samples) {
+        var values = samples.stream().filter(s -> s.gcPercent() != null).toList();
+        return values.stream().map(last -> (Double) Stats.round(values.stream()
+                .filter(s -> s.second() <= last.second() && s.second() > last.second() - 10)
+                .mapToDouble(Sample::gcPercent).average().orElse(0))).max(Double::compare);
+    }
+
     static String cause(boolean limitReached, List<Result> results) {
         var observed = results.stream().filter(r -> !r.role().equals("load") && !r.samples().isEmpty()).toList();
         if (observed.isEmpty()) {
@@ -56,7 +64,7 @@ public final class Monitoring {
             if (at(r.memoryMax(), HIGH)) {
                 found.add(r.name() + " のメモリ不足が有力（上限の" + Math.round(r.memoryMax()) + "%）");
             }
-            var gc = r.samples().stream().map(Sample::gcPercent).filter(v -> v != null).max(Double::compare)
+            var gc = sustainedGc(r.samples())
                     .orElse(null);
             if (at(gc, GC_HIGH)) {
                 found.add(r.name() + " の GC 停止が多く、ヒープ不足が疑われます（時間の" + Math.round(gc) + "%）");

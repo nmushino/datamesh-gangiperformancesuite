@@ -24,14 +24,14 @@ final class PodMonitor {
 
     private final KubeClient kube;
     private final List<Series> series;
-    private final int intervalSeconds;
+    private final int intervalMillis;
     private Thread thread;
     private boolean first = true;
 
-    PodMonitor(KubeClient kube, List<Monitoring.Target> targets, int intervalSeconds) {
+    PodMonitor(KubeClient kube, List<Monitoring.Target> targets, int intervalMillis) {
         this.kube = kube;
         this.series = targets.stream().map(Series::new).toList();
-        this.intervalSeconds = Math.max(1, intervalSeconds);
+        this.intervalMillis = Math.max(100, intervalMillis);
     }
 
     void start(IntSupplier users) {
@@ -42,8 +42,11 @@ final class PodMonitor {
         thread = Thread.ofVirtual().name("gangi-monitor").start(() -> {
             try {
                 while (!Thread.currentThread().isInterrupted()) {
-                    poll((int) ((System.nanoTime() - started) / 1_000_000_000L), users.getAsInt());
-                    Thread.sleep(intervalSeconds * 1000L);
+                    long from = System.nanoTime();
+                    // 秒は 0.1 秒の単位で記録する
+                    poll(Math.round((from - started) / 1e8) / 10.0, users.getAsInt());
+                    // 取得にかかった時間を引いて、間隔がずれていかないようにする
+                    Thread.sleep(Math.max(0, intervalMillis - (System.nanoTime() - from) / 1_000_000L));
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -58,7 +61,7 @@ final class PodMonitor {
         }
     }
 
-    private void poll(int second, int users) throws InterruptedException {
+    private void poll(double second, int users) throws InterruptedException {
         for (var s : series) {
             try {
                 var pods = kube.pods(s.target);
@@ -80,7 +83,7 @@ final class PodMonitor {
         first = false;
     }
 
-    static Monitoring.Sample sample(int second, int users, List<Monitoring.Pod> pods,
+    static Monitoring.Sample sample(double second, int users, List<Monitoring.Pod> pods,
             Map<String, QuarkusMetrics.Reading> previous) {
         var cpu = new ArrayList<Double>();
         var memory = new ArrayList<Double>();

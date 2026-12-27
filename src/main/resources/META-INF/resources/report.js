@@ -8,7 +8,7 @@ const table = (heads, rows) => `<div class="scroll"><table><thead><tr>${heads.ma
   <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
 const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60))
-  + ':' + String(s % 60).padStart(2, '0');
+  + ':' + (s % 60 < 10 ? '0' : '') + (Number.isInteger(s) ? s % 60 : (s % 60).toFixed(1));
 
 const roles = {app: 'アプリ', db: 'DB', load: '負荷をかける側', other: 'その他'};
 const COLORS = ['#1b57b8', '#c2510c', '#00755e', '#7b3fb5', '#b0224a', '#52606d'];
@@ -18,7 +18,7 @@ const percent = (v, used, unit) => v == null ? `<span class="muted">${used ? Mat
 
 /*
  * 監視対象ごとに1段。左に CPU・メモリ、右に Java のヒープ・GC を置き、仮想ユーザー数を重ねる。
- * 左の軸が使用率、右の軸が人数。値は、時刻の帯にマウスを乗せると出る（書き出した HTML でも使える）。
+ * 左の軸が使用率、右の軸が人数。値は、マウスを乗せると出る（書き出した HTML でも使える）。
  */
 const USAGE_PAIRS = [
   {title: 'CPU・メモリ', note: '100% は Pod に設定した上限です。Pod が複数あるときは平均です。',
@@ -50,15 +50,13 @@ function pairChart(m, {title, note, series}) {
   const x = t => 48 + 436 * t / end, y = v => 192 - 172 * v / top, u = v => 192 - 172 * v / users;
   const text = (px, py, anchor, body) => `<text x="${px}" y="${py}" text-anchor="${anchor}" font-size="17" fill="#52606d">${body}</text>`;
   const stairs = p.map((s, i) => (i ? `${x(s.second)},${u(p[i - 1].users)} ` : '') + `${x(s.second)},${u(s.users)}`).join(' ');
-  const bands = p.map((s, i) => {
-    const from = i ? (x(p[i - 1].second) + x(s.second)) / 2 : 48, to = i < p.length - 1 ? (x(s.second) + x(p[i + 1].second)) / 2 : 484;
-    const values = used.map(([label, key]) => `${label} ${s[key] == null ? '値なし' : num(s[key]) + '%'}`);
-    return `<rect x="${from}" y="20" width="${Math.max(0, to - from)}" height="172" fill="transparent"><title>${[clock(s.second), ...values, `仮想ユーザー ${s.users}人`, `Pod ${s.pods}台`].join('\n')}</title></rect>`;
-  }).join('');
-  return `<section><h2>${title}</h2>
+  const tips = p.map(s => [x(s.second), clock(s.second), [
+    ...used.map(([label, key, color]) => [label, s[key] == null ? '値なし' : num(s[key]) + '%', color]),
+    ['仮想ユーザー数', s.users + '人', '#3d4852'], ['Pod', s.pods + '台', '#94a3b8']]]);
+  return `<section data-tips="${esc(JSON.stringify(tips))}"><h2>${title}</h2>
     <div class="legend usageKey">${used.map(([label, , color, dash, warn], i) => usageKey(color, dash, `${label}　最大 ${num(peaks[i])}%`
       + (peaks[i] >= warn ? ` <span class="st st-ng">▲ ${warn}%以上</span>` : ''))).join('')}${usageKey('#3d4852', '10 6', `仮想ユーザー数　最大 ${Math.max(...p.map(s => s.users))}人`)}</div>
-    <svg viewBox="0 0 540 224" role="img" aria-label="${esc(m.name)}の${title}と仮想ユーザー数">
+    <div class="usagePlot"><svg viewBox="0 0 540 224" role="img" aria-label="${esc(m.name)}の${title}と仮想ユーザー数">
     ${[0, .5, 1].map(f => `<line x1="48" x2="484" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e1e6ea"/>`
       + text(40, y(top * f) + 5, 'end', Math.round(top * f) + '%') + text(492, y(top * f) + 5, 'start', Math.round(users * f) + '人')).join('')}
     <polyline fill="none" stroke="#3d4852" stroke-width="1.5" stroke-dasharray="10 6" points="${stairs}"/>
@@ -67,7 +65,7 @@ function pairChart(m, {title, note, series}) {
       return `<polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-dasharray="${dash}" stroke-linejoin="round" points="${points.map(s => `${x(s.second)},${y(s[key])}`).join(' ')}"/>`
         + (points.length > 40 ? '' : points.map(s => `<circle cx="${x(s.second)}" cy="${y(s[key])}" r="3" fill="${color}"/>`).join(''));
     }).join('')}
-    ${text(48, 218, 'start', '0:00')}${text(266, 218, 'middle', clock(Math.round(end / 2)))}${text(484, 218, 'end', clock(end))}${bands}</svg>
+    ${text(48, 218, 'start', '0:00')}${text(266, 218, 'middle', clock(Math.round(end / 2)))}${text(484, 218, 'end', clock(end))}<line class="usageCursor" y1="20" y2="192" stroke="#8593a0" hidden=""/></svg></div>
     <p class="muted usageNote">${note}</p></section>`;
 }
 function comfortCard(r, card) {
@@ -165,8 +163,47 @@ function loadCharts(points, {goal, pk, pn, requests, failed, runs, pageViews}) {
 /* 実行中の画面は1秒ごとに描き直すので、マウスの位置を覚えておいて出し直す */
 let hovered = null;
 
+const tipRows = (time, rows) => `<strong>${time}</strong>${rows.map(([k, v, color]) => `<div><i style="background:${color}"></i><span>${k} : </span><b>${v}</b></div>`).join('')}`;
+
+/* 監視対象のグラフ。マウスを乗せた時刻は全部のグラフに線で示し、値は乗せたグラフに出す */
+function bindUsage(root) {
+  root.querySelectorAll('.usageRows').forEach(box => {
+    const charts = [...box.querySelectorAll('.usagePlot')].map(plot => {
+      plot.insertAdjacentHTML('beforeend', '<div class="tip-box" hidden></div>');
+      return {plot, svg: plot.querySelector('svg'), tips: JSON.parse(plot.closest('section').dataset.tips),
+        cursor: plot.querySelector('.usageCursor'), tip: plot.querySelector('.tip-box')};
+    });
+    const hide = () => { hovered = null; charts.forEach(c => { c.cursor.setAttribute('hidden', ''); c.tip.hidden = true; }); };
+    charts.forEach((chart, n) => {
+      chart.svg.onpointerleave = hide;
+      chart.svg.onpointermove = chart.svg.onpointerdown = e => {
+        hovered = {usage: true, n, clientX: e.clientX, clientY: e.clientY};
+        const rect = chart.svg.getBoundingClientRect();
+        const at = (e.clientX - rect.left) / rect.width * 540;
+        const [x, time, rows] = chart.tips.reduce((a, b) => Math.abs(b[0] - at) < Math.abs(a[0] - at) ? b : a);
+        charts.forEach(other => {
+          other.cursor.removeAttribute('hidden');
+          other.cursor.setAttribute('x1', x);
+          other.cursor.setAttribute('x2', x);
+          other.tip.hidden = other !== chart;
+        });
+        chart.tip.innerHTML = tipRows(time, rows);
+        const px = x / 540 * rect.width;
+        chart.tip.style.left = (x > 270 ? px - chart.tip.offsetWidth - 14 : px + 14) + 'px';
+        chart.tip.style.top = Math.max(0, Math.min(e.clientY - rect.top + 8, rect.height - chart.tip.offsetHeight)) + 'px';
+      };
+    });
+    const at = hovered?.usage && charts[hovered.n]?.svg;
+    if (at) {
+      const rect = at.getBoundingClientRect();
+      if (hovered.clientY >= rect.top && hovered.clientY <= rect.bottom) at.onpointermove(hovered);
+    }
+  });
+}
+
 function bindCharts(root) {
   bindVersus(root);
+  bindUsage(root);
   root.querySelectorAll('.timeCharts').forEach(box => {
     const charts = [...box.querySelectorAll('.tchart')].map(section => {
       const plot = section.querySelector('.plot');
@@ -193,14 +230,14 @@ function bindCharts(root) {
           other.tip.hidden = other !== chart;
         });
         const [time, rows] = chart.tips[i];
-        chart.tip.innerHTML = `<strong>${time}</strong>${rows.map(([k, v, color]) => `<div><i style="background:${color}"></i><span>${k} : </span><b>${v}</b></div>`).join('')}`;
+        chart.tip.innerHTML = tipRows(time, rows);
         // マウスの近くに出す。右半分では左側に出し、下にはみ出さないようにする
         const px = x / PLOT.width * rect.width;
         chart.tip.style.left = (x > PLOT.width / 2 ? px - chart.tip.offsetWidth - 14 : px + 14) + 'px';
         chart.tip.style.top = Math.max(0, Math.min(e.clientY - rect.top + 8, rect.height - chart.tip.offsetHeight)) + 'px';
       };
     });
-    const at = hovered && charts[hovered.n]?.plot.querySelector('svg');
+    const at = hovered && !hovered.usage && charts[hovered.n]?.plot.querySelector('svg');
     if (at) {
       const rect = at.getBoundingClientRect();
       // スクロールでグラフから外れていれば、出さない

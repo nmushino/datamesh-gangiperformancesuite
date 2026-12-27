@@ -33,7 +33,7 @@ public class FakeClusterResource {
 
     /** getProcessCpuLoad は前回からの値なので、続けて聞かれたら（監視対象が複数のとき）前の値を返す。 */
     private synchronized long cpuMilli() {
-        if (System.nanoTime() - measuredAt > 1_000_000_000L) {
+        if (System.nanoTime() - measuredAt > 200_000_000L) {
             var os = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
             measuredMilli = Math.round(Math.max(0, os.getProcessCpuLoad()) * os.getAvailableProcessors() * 1000);
             measuredAt = System.nanoTime();

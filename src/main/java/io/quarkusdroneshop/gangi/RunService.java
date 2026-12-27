@@ -23,8 +23,8 @@ public class RunService {
     @Inject
     KubeClient kube;
 
-    @ConfigProperty(name = "gangi.monitor.interval-seconds")
-    int monitorInterval;
+    @ConfigProperty(name = "gangi.monitor.interval-millis")
+    int monitorIntervalMillis;
 
     @ConfigProperty(name = "gangi.max-users")
     int maxUsers;
@@ -75,7 +75,7 @@ public class RunService {
             guard.checkBase(disk.url());
             return disk;
         }).toList();
-        run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorInterval), report -> {
+        run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorIntervalMillis), report -> {
             // ファイル名の順が実行順になるようにする
             store.put("reports", report.startedAt().replaceAll("[^0-9]", "").substring(0, 14) + "-" + report.id(),
                     report);

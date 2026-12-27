@@ -29,8 +29,14 @@ final class Trends {
             }
         }
         for (var m : monitors) {
-            var points = m.samples().stream().filter(s -> s.memoryAvg() != null)
-                    .map(s -> new Model.TrendPoint(s.second(), s.memoryAvg())).toList();
+            var points = new java.util.ArrayList<Model.TrendPoint>();
+            for (var s : m.samples()) {
+                // ヒープと GC だけを読んだ回は、メモリが前と同じ値なので除く
+                if (s.memoryAvg() != null && (points.isEmpty() || (int) s.second() - points.getLast().second() >= 9
+                        || points.getLast().value() != s.memoryAvg())) {
+                    points.add(new Model.TrendPoint((int) s.second(), s.memoryAvg()));
+                }
+            }
             if (!points.isEmpty() && !m.role().equals("load")) {
                 out.add(memory("メモリ " + m.name(), points, series));
             }
