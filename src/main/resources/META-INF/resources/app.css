@@ -154,3 +154,4 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 @media (max-width:560px){.dashMain>.cols{grid-template-columns:minmax(0,1fr)}}
 .good,.bad{white-space:nowrap}
 @media (min-width:1200px){.dboard{grid-template-columns:minmax(0,1fr) 260px}}
+.dashMain .when{white-space:nowrap}

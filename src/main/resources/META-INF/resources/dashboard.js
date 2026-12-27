@@ -28,7 +28,7 @@ async function dashboard() {
       <section><h2>快適に使える人数の推移</h2><label for="trendOf">対象とシナリオ構成</label>
         <select id="trendOf">${groups.map(g => `<option>${esc(g)}</option>`).join('')}</select><div id="trend"></div></section></div>
     <section><h2>最近のレポート</h2>${table(['開始日時', 'レポート名', '判定', '快適に使える上限'], list.slice(0, 5).map(r => [
-      `<a href="#report/${r.id}">${esc(at(r.startedAt))}</a>`, esc(reportName(r)), verdict(r), r.comfortableUsers + '人']))}
+      `<a class="when" href="#report/${r.id}">${esc(at(r.startedAt))}</a>`, esc(reportName(r)), verdict(r), r.comfortableUsers + '人']))}
       <p><a href="#reports">すべて見る</a></p></section>`
     : '<section><h2>最新の結果</h2><p class="muted">まだありません。</p></section>'}
     <section><h2>定期実行</h2>${schedules.length ? table(['シナリオ', '曜日・時刻', '状態'], schedules.map(s => [
