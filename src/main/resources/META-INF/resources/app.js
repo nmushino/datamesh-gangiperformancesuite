@@ -7,7 +7,7 @@ let seed = Math.floor(Math.random() * 1e9);
 async function api(path, options = {}) {
   const res = await fetch('/api' + path, {
     method: options.method || 'GET',
-    headers: {'Content-Type': 'application/json', 'X-Kaidan': '1', 'X-Requested-With': 'JavaScript'},
+    headers: {'Content-Type': 'application/json', 'X-Gangi': '1', 'X-Requested-With': 'JavaScript'},
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
   });
   // ログインの期限が切れたら、読み込み直してログイン画面へ
@@ -188,7 +188,7 @@ async function scenarios(selected) {
     command();
     $('recStart').onclick = guard(async () => {
       // ポップアップは、クリックの直後に開かないと止められる
-      const popup = window.open('', 'kaidan-record', 'width=1320,height=940');
+      const popup = window.open('', 'gangi-record', 'width=1320,height=940');
       if (!popup) throw new Error('ポップアップが止められました。このサイトのポップアップを許可してください');
       try {
         await api('/record/start', {method: 'POST', body: {name: $('rn').value, url: $('ru').value,
@@ -199,7 +199,7 @@ async function scenarios(selected) {
     });
   }
   if ($('recOpen')) {
-    $('recOpen').onclick = () => window.open('record.html', 'kaidan-record', 'width=1320,height=940');
+    $('recOpen').onclick = () => window.open('record.html', 'gangi-record', 'width=1320,height=940');
     $('recCancel').onclick = guard(async () => { await api('/record/cancel', {method: 'POST'}); await scenarios(); });
   }
   $('import').onclick = guard(async () => {
@@ -366,7 +366,7 @@ async function preview(id) {
       if (!(await api('/record')).available) throw new Error('記録用ブラウザ（recorder コンテナ）に接続できないため、画面での実行は使えません');
       // ボタンを押した印。開いた画面は、これがあれば「開始」を押さずに始める
       localStorage.setItem('gangi.replay', JSON.stringify({id, row: r.row, at: Date.now()}));
-      if (!window.open(`replay.html?id=${id}&row=${r.row}`, 'kaidan-replay', 'width=1320,height=940')) throw new Error('ポップアップが止められました。このサイトのポップアップを許可してください');
+      if (!window.open(`replay.html?id=${id}&row=${r.row}`, 'gangi-replay', 'width=1320,height=940')) throw new Error('ポップアップが止められました。このサイトのポップアップを許可してください');
     });
     $('run').onclick = guard(async () => {
       if (!confirm(`${s.baseUrl} に実際に送ります。注文などの操作は実行されます。よろしいですか？`)) return;
@@ -419,7 +419,7 @@ async function edit(id) {
     ${area('取り出す値（1行に「名前 regex|json|header 式」）', 'sExtract', extractText(st.extracts), 2)}
     ${arrivalHtml(st.arrival)}
     <div class="actions"><button type="button" class="remove">このステップを削除</button></div></details>`;
-  view.innerHTML = `<div><h1>シナリオの編集</h1><div class="muted">\${名前} で、CSVの列・取り出した値・\${uuid}・\${secret.名前}（環境変数 KAIDAN_SECRET_名前）を差し込めます。</div></div>
+  view.innerHTML = `<div><h1>シナリオの編集</h1><div class="muted">\${名前} で、CSVの列・取り出した値・\${uuid}・\${secret.名前}（環境変数 GANGI_SECRET_名前）を差し込めます。</div></div>
   <section><div class="grid"><div><label for="nm">シナリオ名</label><input id="nm" value="${esc(s.name)}"></div>
     <div><label for="bu">対象URL</label><input id="bu" value="${esc(s.baseUrl)}"></div></div></section>
   <section><h2>ステップ</h2><div id="steps">${s.steps.map((st, i) => stepHtml(st, i === 0)).join('')}</div>
@@ -720,7 +720,7 @@ async function settings() {
   <section><h2>値の取り出し方</h2>
     <p>監視されるクラスタに <code>deploy/external-monitor.yaml</code> を適用してから、そのクラスタに向けた <code>oc</code> で実行します。結果はクリップボードに入ります（macOS）。</p>
     <p class="muted">API の URL</p><code>oc whoami --show-server | pbcopy</code>
-    <p class="muted">トークン（30日間有効）</p><code>oc create token kaidan-monitor -n quarkusdroneshop-demo --duration=720h | pbcopy</code>
+    <p class="muted">トークン（30日間有効）</p><code>oc create token gangi-monitor -n quarkusdroneshop-demo --duration=720h | pbcopy</code>
     <p class="muted">CA 証明書</p><code>oc get configmap kube-root-ca.crt -n quarkusdroneshop-demo -o jsonpath='{.data.ca\\.crt}' | pbcopy</code></section></div>
   <section><h2>登録済み</h2><label for="cp">接続確認に使うプロジェクト</label><input id="cp" value="quarkusdroneshop-demo" style="max-width:320px">
     ${list.length ? table(['名前', 'API の URL', 'CA', 'トークンの期限', '操作'], list.map(c => [esc(c.name), esc(c.url), c.hasCa ? 'あり' : 'なし',
@@ -1158,7 +1158,7 @@ function catalogPanel(r) {
   if (!(r.products || []).length) return;
   const pane = view.querySelector('[data-pane="summary"]');
   pane.insertAdjacentHTML('beforeend', `<section><h2>カタログに反映（OpenMetadata）</h2>
-    <p class="muted">同じ名前のデータプロダクトの、カスタムプロパティ loadTestResult に結果を書きます。トークンは環境変数 KAIDAN_SECRET_OPENMETADATA から読みます。</p>
+    <p class="muted">同じ名前のデータプロダクトの、カスタムプロパティ loadTestResult に結果を書きます。トークンは環境変数 GANGI_SECRET_OPENMETADATA から読みます。</p>
     <label for="omUrl">OpenMetadata の URL（登録したドメイン）</label><input id="omUrl" placeholder="http://localhost:8088">
     <div class="actions"><button type="button" id="omShow">内容を確認</button><button type="button" id="omSend" disabled>カタログに反映</button></div>
     <div id="omResult" role="status"></div></section>`);

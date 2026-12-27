@@ -1,21 +1,21 @@
-# oc new-project kaidan-load してから適用する。負荷をかける対象とは別のクラスタか別ノードに置くのがおすすめです。
+# oc new-project gangi してから適用する。負荷をかける対象とは別のクラスタか別ノードに置くのがおすすめです。
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: kaidan-load
+  name: gangi
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: kaidan-load
+  name: gangi
 data:
   # 負荷をかけてよいホスト（カンマ区切り）。環境に合わせて書き換える
-  KAIDAN_ALLOWED_HOSTS: web-quarkusdroneshop-demo.apps.ocp.rsghw.sandbox3304.opentlc.com
+  GANGI_ALLOWED_HOSTS: web-quarkusdroneshop-demo.apps.ocp.rsghw.sandbox3304.opentlc.com
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: kaidan-load-data
+  name: gangi-data
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -25,12 +25,12 @@ spec:
 apiVersion: image.openshift.io/v1
 kind: ImageStream
 metadata:
-  name: kaidan-load
+  name: gangi
 ---
 apiVersion: build.openshift.io/v1
 kind: BuildConfig
 metadata:
-  name: kaidan-load
+  name: gangi
 spec:
   source:
     type: Binary
@@ -40,17 +40,17 @@ spec:
   output:
     to:
       kind: ImageStreamTag
-      name: kaidan-load:latest
+      name: gangi:latest
 ---
 apiVersion: image.openshift.io/v1
 kind: ImageStream
 metadata:
-  name: kaidan-recorder
+  name: gangi-recorder
 ---
 apiVersion: build.openshift.io/v1
 kind: BuildConfig
 metadata:
-  name: kaidan-recorder
+  name: gangi-recorder
 spec:
   source:
     type: Binary
@@ -60,50 +60,50 @@ spec:
   output:
     to:
       kind: ImageStreamTag
-      name: kaidan-recorder:latest
+      name: gangi-recorder:latest
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: kaidan-load
+  name: gangi
   labels:
-    app.kubernetes.io/name: kaidan-load
+    app.kubernetes.io/name: gangi
   annotations:
     image.openshift.io/triggers: >-
-      [{"from":{"kind":"ImageStreamTag","name":"kaidan-load:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"kaidan-load\")].image"},
-       {"from":{"kind":"ImageStreamTag","name":"kaidan-recorder:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"recorder\")].image"}]
+      [{"from":{"kind":"ImageStreamTag","name":"gangi:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"gangi\")].image"},
+       {"from":{"kind":"ImageStreamTag","name":"gangi-recorder:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"recorder\")].image"}]
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: kaidan-load
+      app: gangi
   template:
     metadata:
       labels:
-        app: kaidan-load
+        app: gangi
     spec:
-      serviceAccountName: kaidan-load
+      serviceAccountName: gangi
       # 記録用ブラウザに認証トークンを渡さないため、自動では付けず、本体にだけ下で付ける
       automountServiceAccountToken: false
       containers:
-        - name: kaidan-load
-          image: kaidan-load:latest
+        - name: gangi
+          image: gangi:latest
           ports:
             - containerPort: 8089
           envFrom:
             - configMapRef:
-                name: kaidan-load
+                name: gangi
             - secretRef:
-                name: kaidan-load-oidc
-            # シナリオの ${secret.password} は KAIDAN_SECRET_PASSWORD を読む
+                name: gangi-oidc
+            # シナリオの ${secret.password} は GANGI_SECRET_PASSWORD を読む
             - secretRef:
-                name: kaidan-load-scenario
+                name: gangi-scenario
                 optional: true
           env:
-            # Keycloak でログインする。接続情報は Secret kaidan-load-oidc
-            # （KAIDAN_OIDC_ISSUER、KAIDAN_OIDC_CLIENT_SECRET、必要なら KAIDAN_OIDC_CLIENT_ID と KAIDAN_OIDC_ROLE）
+            # Keycloak でログインする。接続情報は Secret gangi-oidc
+            # （GANGI_OIDC_ISSUER、GANGI_OIDC_CLIENT_SECRET、必要なら GANGI_OIDC_CLIENT_ID と GANGI_OIDC_ROLE）
             - name: QUARKUS_PROFILE
               value: keycloak
           resources:
@@ -120,11 +120,11 @@ spec:
             - name: data
               mountPath: /deployments/data
             - name: clusters
-              mountPath: /etc/kaidan/clusters
+              mountPath: /etc/gangi/clusters
               readOnly: true
         # 画面操作を記録するブラウザ。127.0.0.1 だけで待ち受けるので、本体からしか使えない
         - name: recorder
-          image: kaidan-recorder:latest
+          image: gangi-recorder:latest
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {cpu: "2", memory: 2Gi}
@@ -145,20 +145,20 @@ spec:
                   items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
         - name: data
           persistentVolumeClaim:
-            claimName: kaidan-load-data
+            claimName: gangi-data
         # 別クラスタを監視する場合だけ作る: <名前>.url / <名前>.token / <名前>.ca.crt
         - name: clusters
           secret:
-            secretName: kaidan-load-clusters
+            secretName: gangi-clusters
             optional: true
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: kaidan-load
+  name: gangi
 spec:
   selector:
-    app: kaidan-load
+    app: gangi
   ports:
     - name: http
       port: 8089
@@ -167,11 +167,11 @@ spec:
 apiVersion: route.openshift.io/v1
 kind: Route
 metadata:
-  name: kaidan-load
+  name: gangi
 spec:
   to:
     kind: Service
-    name: kaidan-load
+    name: gangi
   port:
     targetPort: http
   tls:

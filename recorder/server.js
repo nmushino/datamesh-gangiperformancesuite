@@ -10,7 +10,7 @@ const {replay} = require('./replay');
 const HOST = process.env.RECORDER_HOST || '127.0.0.1';
 const PORT = Number(process.env.RECORDER_PORT || 8090);
 const VNC_PORT = 5900;
-const HAR = '/tmp/kaidan-record/record.har';
+const HAR = '/tmp/gangi-record/record.har';
 const NOVNC = '/usr/share/novnc'; // Ubuntu の novnc パッケージ (ES モジュール)
 const MAX_MILLIS = 15 * 60 * 1000;
 

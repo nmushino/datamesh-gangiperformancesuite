@@ -22,7 +22,7 @@
 
 - ログインで受け取ったトークン（`Authorization` などのヘッダー）を、毎回取り直します。
 - 画面の見出し（`h1`）を「応答に含む文字」に入れ、200 で返るエラー画面を失敗にします。
-- ベーシック認証があれば、ヘッダーを足します。値は環境変数 `KAIDAN_SECRET_AUTHORIZATION` に入れます。
+- ベーシック認証があれば、ヘッダーを足します。値は環境変数 `GANGI_SECRET_AUTHORIZATION` に入れます。
 
 取り出す値は regex、json（`data.items.0.id` か `$.data.items[0].id`）、header で指定します。XPath は使えません。
 
@@ -78,7 +78,7 @@ deploy/podman.sh up
 ```
 
 画面は http://localhost:8089 です（手元からだけ開けます）。止めるときは `deploy/podman.sh down`。データは残ります。
-負荷をかけてよいホストは「ドメイン登録」画面で登録・削除します。`KAIDAN_ALLOWED_HOSTS` で指定した分は固定で、画面からは削除できません。
+負荷をかけてよいホストは「ドメイン登録」画面で登録・削除します。`GANGI_ALLOWED_HOSTS` で指定した分は固定で、画面からは削除できません。
 Pod 監視は「設定」画面でクラスタを登録して使います。
 
 ## プレビュー
@@ -87,7 +87,7 @@ Pod 監視は「設定」画面でクラスタを登録して使います。
 ステップごとの結果と応答を表示します。
 「上から順に実行」は CSV の行を1行目から1件ずつ送り（最大100行、途中で中止できます）、行ごとの結果をポップアップの一覧にします。
 HTML の応答はページとして描きます（対象のスクリプトは動かさないため、JavaScript で組み立てる画面は空に見えます）。それ以外は先頭 2000 文字です。
-認証のヘッダーと `KAIDAN_SECRET_` の値は伏せます。
+認証のヘッダーと `GANGI_SECRET_` の値は伏せます。
 
 「画面で実行」はポップアップを開き、記録用ブラウザがシナリオを順に動かす様子を見せます（recorder コンテナが必要）。
 GET はページを開き、フォームの送信は入力して送信ボタンを押します。画面に対応する操作が無い通信は、内容と応答を画面の下に出します。
@@ -143,7 +143,7 @@ CSV の列と「取り出す値」の名前が同じときは、CSV の値を使
 - 契約の検査は、利用側の API の応答を確かめます。Kafka のメッセージは直接読みません。Avro は型と必須項目、
   JSON Schema は type / required / properties / items / enum / additionalProperties=false を確かめます。
 - カタログへの反映には、OpenMetadata 側でデータプロダクトのカスタムプロパティ `loadTestResult`（文字列）の定義と、
-  環境変数 `KAIDAN_SECRET_OPENMETADATA`（ボットのトークン）が必要です。実際の OpenMetadata では未確認です。
+  環境変数 `GANGI_SECRET_OPENMETADATA`（ボットのトークン）が必要です。実際の OpenMetadata では未確認です。
 
 ## ディスクの監視
 
@@ -201,10 +201,10 @@ Gangi Performance Suite が起動している間だけ動き、止まってい�
 - 取り込みや記録のあと、後の送信で使う値が前の応答にあれば、編集画面の「入力値を反映」に出ます。
   「反映」で設定を書き加え、「保存して1人で試す」で確認します。
 
-OpenShift では `kaidan-recorder` も同じようにビルドします。
+OpenShift では `gangi-recorder` も同じようにビルドします。
 
 ```bash
-oc start-build kaidan-recorder --from-dir=recorder --follow
+oc start-build gangi-recorder --from-dir=recorder --follow
 ```
 
 ## 手元で動かす
@@ -219,7 +219,7 @@ http://localhost:8089 を開き、「例を追加」するか HAR を取り込�
 npx playwright codegen --save-har=order.har http://localhost:8080
 ```
 
-送信できるホストは、`KAIDAN_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
+送信できるホストは、`GANGI_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
 
 ## 限界を探す
 
@@ -239,15 +239,15 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 ## OpenShift
 
 ```bash
-oc new-project kaidan-load
+oc new-project gangi
 ```
 
 OpenShift では Keycloak でログインします。Keycloak にクライアント（confidential、リダイレクト先 `https://<Route のホスト>/*`）を作り、
-接続情報を Secret `kaidan-load-oidc` に入れます。`KAIDAN_OIDC_ROLE` を足すと、そのレルムロールを持つ人だけが使えます。
+接続情報を Secret `gangi-oidc` に入れます。`GANGI_OIDC_ROLE` を足すと、そのレルムロールを持つ人だけが使えます。
 Secret が無いと起動しません。quarkusdroneshop-ansible の `gangi` ステージは、この設定を自動で行います。
 
 ```bash
-oc create secret generic kaidan-load-oidc --from-literal=KAIDAN_OIDC_ISSUER=https://<Keycloak>/realms/<レルム> --from-literal=KAIDAN_OIDC_CLIENT_SECRET='<クライアントの秘密の値>'
+oc create secret generic gangi-oidc --from-literal=GANGI_OIDC_ISSUER=https://<Keycloak>/realms/<レルム> --from-literal=GANGI_OIDC_CLIENT_SECRET='<クライアントの秘密の値>'
 ```
 
 ```bash
@@ -257,12 +257,12 @@ oc apply -f deploy/openshift.yaml
 ビルドは Dockerfile をルートに置いた一時コピーから流します。
 
 ```bash
-d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build kaidan-load --from-dir="$d" --follow
+d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
 ```
 
 ### Pod 監視の権限
 
-監視される側のプロジェクトごとに、読み取り権限を与えます。kaidan-load 自身を監視する場合は `kaidan-load` にも適用します。
+監視される側のプロジェクトごとに、読み取り権限を与えます。gangi 自身を監視する場合は `gangi` にも適用します。
 
 ```bash
 oc apply -n <監視するプロジェクト> -f deploy/monitor-rbac.yaml
@@ -281,7 +281,7 @@ oc apply -f deploy/external-monitor.yaml
 トークンなどの取り出し方は「設定」の画面に表示します。登録した内容はデータ用ボリュームに、持ち主だけが読めるファイルとして
 保存します（暗号化はしません）。トークンは画面に返しません。期限が切れたら、同じ名前で入れ直してください。
 
-手元で動かすときは、`oc proxy` を使い `KAIDAN_KUBE_URL=http://127.0.0.1:8001` を指定します。
+手元で動かすときは、`oc proxy` を使い `GANGI_KUBE_URL=http://127.0.0.1:8001` を指定します。
 `oc proxy` はログイン中の権限をそのまま手元に公開するので、使い終わったら止めてください。
 
 画面は Keycloak のユーザーでログインします（手元の Podman では、ログインはありません）。
@@ -289,7 +289,7 @@ oc apply -f deploy/external-monitor.yaml
 ## できること
 
 - HAR の取り込み（静的ファイルの除外、認証情報の伏せ字、CSRF トークンの引き継ぎ）
-- ステップ編集、CSV データ、`${secret.名前}`（環境変数 `KAIDAN_SECRET_名前`）
+- ステップ編集、CSV データ、`${secret.名前}`（環境変数 `GANGI_SECRET_名前`）
 - 段階負荷、実行中の人数変更・保持・停止、エラー率10%超で自動停止
 - 合否判定、レポート（CSV / HTML / JUnit）
 - Pod の登録、CPU・メモリ・再起動の記録、限界の原因の見立て

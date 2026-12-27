@@ -7,7 +7,7 @@ let timer = null, started = false;
 
 async function call(path, body) {
   const response = await fetch('api/record' + path, body === undefined ? {} : {
-    method: 'POST', headers: {'X-Kaidan': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    method: 'POST', headers: {'X-Gangi': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const text = await response.text();
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* 本文が JSON でない */ }
@@ -74,7 +74,7 @@ $('start').onclick = async () => {
 const stop = () => {
   if (!started) return;
   started = false;
-  fetch('api/record/cancel', {method: 'POST', headers: {'X-Kaidan': '1'}, keepalive: true});
+  fetch('api/record/cancel', {method: 'POST', headers: {'X-Gangi': '1'}, keepalive: true});
 };
 $('close').onclick = () => { stop(); window.close(); };
 window.addEventListener('pagehide', stop);

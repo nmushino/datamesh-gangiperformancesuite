@@ -3,13 +3,13 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: kaidan-monitor
+  name: gangi-monitor
   namespace: quarkusdroneshop-demo
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: kaidan-monitor
+  name: gangi-monitor
   namespace: quarkusdroneshop-demo
 rules:
   - apiGroups: [""]
@@ -29,13 +29,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: kaidan-monitor
+  name: gangi-monitor
   namespace: quarkusdroneshop-demo
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: kaidan-monitor
+  name: gangi-monitor
 subjects:
   - kind: ServiceAccount
-    name: kaidan-monitor
+    name: gangi-monitor
     namespace: quarkusdroneshop-demo

@@ -1,0 +1,135 @@
+package io.quarkusdroneshop.gangi;
+
+import java.util.List;
+
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
+
+/** 同時に動かすテストは1つだけ。 */
+@ApplicationScoped
+public class RunService {
+    private static final Logger LOG = Logger.getLogger(RunService.class);
+
+    @Inject
+    Store store;
+
+    @Inject
+    TargetGuard guard;
+
+    @Inject
+    KubeClient kube;
+
+    @ConfigProperty(name = "gangi.monitor.interval-seconds")
+    int monitorInterval;
+
+    @ConfigProperty(name = "gangi.max-users")
+    int maxUsers;
+
+    private LoadRun run;
+
+    public synchronized LoadRun start(Model.RunConfig c) {
+        if (run != null && run.active()) {
+            throw new IllegalStateException("別のテストが実行中です");
+        }
+        if (!c.consent()) {
+            throw new IllegalArgumentException("画面の一番下の「対象は自分が管理している、または許可を得た環境です」にチェックを入れてから、開始してください");
+        }
+        if (c.maxUsers() > maxUsers) {
+            throw new IllegalArgumentException("最大ユーザー数の上限は " + maxUsers + " 人です");
+        }
+        if (c.maxSeconds() < 0 || c.maxSeconds() > 86_400) {
+            throw new IllegalArgumentException("完了時間は24時間以内で指定してください");
+        }
+        if (c.percentile() != 90 && c.percentile() != 95) {
+            throw new IllegalArgumentException("応答時間の基準は p90 か p95 を選んでください");
+        }
+        // 人数を変えない試験（耐久テスト）だけ、長く流せる
+        boolean endurance = c.mode().equals("normal") && c.startUsers() == c.maxUsers();
+        if (c.stepSeconds() < 1 || c.stepSeconds() > (endurance ? 86_400 : 3600)) {
+            throw new IllegalArgumentException("同じ人数で流す時間は1〜3600秒です（開始と最大が同じ通常テストは86400秒まで）");
+        }
+        if (!c.mode().equals("normal") && !c.mode().equals("limit")) {
+            throw new IllegalArgumentException("mode は normal / limit です");
+        }
+        if (c.precision() < 1 || c.repeats() < 1 || c.repeats() > 5 || c.cooldownSeconds() < 0
+                || c.cooldownSeconds() > 600 || c.soakSeconds() < 0 || c.soakSeconds() > 3600) {
+            throw new IllegalArgumentException("刻みは1人以上、回数は1〜5回、回復は0〜600秒、持続は0〜3600秒です");
+        }
+        var parts = parts(c);
+        var targets = c.targetIds().stream().map(id -> store.get("targets", id, Monitoring.Target.class)).toList();
+        if (c.watchIds().size() > 5 || c.baselineSeconds() < 5 || c.baselineSeconds() > 600) {
+            throw new IllegalArgumentException("影響を見るシナリオは5本まで、基準を測る時間は5〜600秒です");
+        }
+        var watched = c.watchIds().stream().map(id -> {
+            var scenario = store.get("scenarios", id, Model.Scenario.class);
+            guard.checkArrivals(scenario.steps());
+            return java.util.Map.entry(scenario, guard.checkBase(scenario.baseUrl()));
+        }).toList();
+        var lagRequest = lagRequest(c.lag());
+        var disks = c.diskIds().stream().map(id -> {
+            var disk = store.get("disks", id, Model.Disk.class);
+            guard.checkBase(disk.url());
+            return disk;
+        }).toList();
+        run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorInterval), report -> {
+            // ファイル名の順が実行順になるようにする
+            store.put("reports", report.startedAt().replaceAll("[^0-9]", "").substring(0, 14) + "-" + report.id(),
+                    report);
+            LOG.infof("run %s finished: %s", report.id(), report.stopReason());
+        });
+        watched.forEach(w -> run.watch(w.getKey(), w.getValue()));
+        if (lagRequest != null) {
+            run.lag(lagRequest);
+        }
+        disks.forEach(run::disk);
+        run.start();
+        return run;
+    }
+
+    private java.net.http.HttpRequest lagRequest(Model.Lag lag) {
+        if (lag == null) {
+            return null;
+        }
+        // 条件はレポートと定期実行に残るので、トークンそのものは受け付けない
+        lag.headers().values().forEach(RunService::requireSecretName);
+        var builder = java.net.http.HttpRequest.newBuilder(guard.checkBase(lag.url()))
+                .timeout(java.time.Duration.ofSeconds(10)).GET();
+        lag.headers().forEach((k, v) -> builder.header(k, Templates.apply(v, java.util.Map.of())));
+        return builder.build();
+    }
+
+    static void requireSecretName(String value) {
+        if (value != null && !value.isBlank() && !value.contains("${secret.")) {
+            throw new IllegalArgumentException("認証の値は直接書かず、${secret.名前}（環境変数 GANGI_SECRET_名前）で指定してください");
+        }
+    }
+
+    /** 実行するシナリオと割合。どのシナリオの対象も、登録したドメインに限る。 */
+    private List<LoadRun.Part> parts(Model.RunConfig c) {
+        var mix = c.mix().isEmpty() ? List.of(new Model.Mix(c.scenarioId(), 100)) : c.mix();
+        if (mix.size() > 10 || mix.stream().map(Model.Mix::scenarioId).distinct().count() != mix.size()
+                || mix.stream().anyMatch(m -> m.weight() < 1 || m.weight() > 100)) {
+            throw new IllegalArgumentException("シナリオは重複なしで10本まで、割合は1〜100で指定してください");
+        }
+        return mix.stream().map(m -> {
+            var scenario = store.get("scenarios", m.scenarioId(), Model.Scenario.class);
+            guard.checkArrivals(scenario.steps());
+            return new LoadRun.Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight());
+        }).toList();
+    }
+
+    public synchronized LoadRun current() {
+        return run;
+    }
+
+    @PreDestroy
+    void shutdown() {
+        if (run != null) {
+            run.stop("アプリの停止");
+        }
+    }
+}

@@ -14,10 +14,10 @@ const encodedVars = vars => Object.fromEntries(Object.entries(vars).map(([k, v])
 /* 画面の下に、今していることを出す。対象ページの CSP に影響されないように、style は要素へ直接設定する */
 async function banner(page, title, detail = '') {
   await page.evaluate(([title, detail]) => {
-    let box = document.getElementById('kaidan-banner');
+    let box = document.getElementById('gangi-banner');
     if (!box) {
       box = document.createElement('div');
-      box.id = 'kaidan-banner';
+      box.id = 'gangi-banner';
       Object.assign(box.style, {position: 'fixed', left: '0', right: '0', bottom: '0', zIndex: '2147483647',
         background: '#16212c', color: '#fff', font: '16px/1.5 sans-serif', padding: '10px 16px',
         maxHeight: '45vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all'});

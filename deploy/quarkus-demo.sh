@@ -8,13 +8,13 @@ cd "$(dirname "$0")/.."
 case "${1:-up}" in
   up)
     podman build -t localhost/quarkus-demo:latest dummy-quarkus
-    podman rm -f kaidan-quarkus >/dev/null 2>&1 || true
+    podman rm -f gangi-quarkus >/dev/null 2>&1 || true
     # 監視の偽の上限（CPU 2、メモリ 512Mi）に合わせる
-    podman run -d --pod kaidan-load --name kaidan-quarkus --cpus 2 --memory 512m localhost/quarkus-demo:latest >/dev/null
+    podman run -d --pod gangi --name gangi-quarkus --cpus 2 --memory 512m localhost/quarkus-demo:latest >/dev/null
     echo "ダミーの Quarkus: http://localhost:8091（Pod の中だけ）"
     ;;
   down)
-    podman rm -f kaidan-quarkus
+    podman rm -f gangi-quarkus
     ;;
   *)
     echo "使い方: $0 up|down" >&2

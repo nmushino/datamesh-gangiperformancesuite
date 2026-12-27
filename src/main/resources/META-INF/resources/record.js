@@ -6,7 +6,7 @@ let rfb = null;
 let done = false;
 
 async function call(path) {
-  const response = await fetch('api/record' + path, {method: 'POST', headers: {'X-Kaidan': '1'}});
+  const response = await fetch('api/record' + path, {method: 'POST', headers: {'X-Gangi': '1'}});
   const text = await response.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { /* 本文が JSON でない */ }
