@@ -157,8 +157,10 @@ public class LoadRun {
         disks.add(new DiskMonitor(http, target));
     }
 
-    void products(Model.Trino trino, List<Model.Product> targets) {
-        products = new ProductMonitor(new TrinoClient(http, trino), targets);
+    void products(List<Model.Trino> trinos, List<Model.Product> targets) {
+        var sites = new java.util.HashMap<String, TrinoClient>();
+        trinos.forEach(t -> sites.put(t.site(), new TrinoClient(http, t)));
+        products = new ProductMonitor(sites, targets);
     }
 
     /** 欠落を調べるために、取り出した注文番号を覚える。SQL に入れるので、使える文字を限る。 */

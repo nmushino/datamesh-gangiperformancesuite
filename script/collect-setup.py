@@ -113,6 +113,35 @@ def collect_cluster(spec, cluster, base, args):
     return result
 
 
+def collect_trino(spec, trino, base):
+    """1サイト分の Trino の接続先。Route を読んで URL を作る。秘密の値は読まない (名前だけを書く)。"""
+    site = trino.get("site", trino.get("cluster", ""))
+    entry = {"site": site, "url": trino.get("url", ""), "user": trino.get("user", ""),
+             "authorization": trino.get("authorization", ""), "tokenUrl": trino.get("tokenUrl", ""),
+             "clientId": trino.get("clientId", ""), "clientSecret": trino.get("clientSecret", "")}
+    try:
+        if not entry["url"] or (not entry["tokenUrl"] and entry["clientId"]):
+            cluster = next(c for c in spec["clusters"] if c["name"] == trino["cluster"])
+            kubeconfig = (base / cluster["kubeconfig"]).resolve()
+            if not entry["url"]:
+                hosts = route_hosts(kubeconfig, trino.get("namespace") or namespaces(cluster, spec)[0],
+                                    [trino.get("route", "dataproducts-trino")])
+                entry["url"] = f"https://{hosts[0]}" if hosts else ""
+            if not entry["tokenUrl"] and entry["clientId"]:
+                hosts = route_hosts(kubeconfig, trino.get("keycloakNamespace", "keycloak"),
+                                    [trino.get("keycloakRoute", "keycloak")])
+                if hosts:
+                    entry["tokenUrl"] = f"https://{hosts[0]}/realms/{trino.get('realm', 'sso')}/protocol/openid-connect/token"
+    except OcError as e:
+        print(f"  {site} の Trino の接続先を読めません: {e}", file=sys.stderr)
+    if not entry["url"] or (entry["clientId"] and not entry["tokenUrl"]):
+        print(f"  {site} の Trino の接続先が分からないので、含めません", file=sys.stderr)
+        return None, []
+    hosts = [{"host": url.split("//", 1)[1].split("/")[0], "note": f"Trino {site}".strip()}
+             for url in (entry["url"], entry["tokenUrl"]) if url]
+    return entry, hosts
+
+
 def collect(spec, base, args):
     out = {"hosts": [{"host": h} for h in spec.get("hosts", [])], "clusters": [], "targets": []}
     failed = []
@@ -126,23 +155,12 @@ def collect(spec, base, args):
             continue
         for key, values in part.items():
             out[key] += values
-    trino = spec.get("trino")
-    if trino:
-        url = trino.get("url")
-        if not url:
-            cluster = next(c for c in spec["clusters"] if c["name"] == trino["cluster"])
-            try:
-                hosts = route_hosts((base / cluster["kubeconfig"]).resolve(),
-                                    trino.get("namespace") or namespaces(cluster, spec)[0], [trino.get("route", "trino")])
-                url = f"https://{hosts[0]}" if hosts else None
-            except OcError as e:
-                print(f"  Trino の Route を読めません: {e}", file=sys.stderr)
-        if url:
-            out["trino"] = {"url": url, "user": trino.get("user", "gangi"),
-                            "authorization": trino.get("authorization", "")}
-            out["hosts"].append({"host": url.split("//", 1)[1].split("/")[0], "note": "Trino"})
-        else:
-            print("  Trino の接続先が分からないので、含めません", file=sys.stderr)
+    given = spec.get("trino") or []
+    for trino in given if isinstance(given, list) else [given]:
+        entry, hosts = collect_trino(spec, trino, base)
+        if entry:
+            out.setdefault("trino", []).append(entry)
+            out["hosts"] += hosts
     if spec.get("disks"):
         out["disks"] = spec["disks"]
     if spec.get("products"):

@@ -2,9 +2,11 @@ package io.quarkusdroneshop.gangi;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +21,9 @@ final class TrinoClient {
 
     private final HttpClient http;
     private final Model.Trino config;
+
+    private String token;
+    private long expires;
 
     TrinoClient(HttpClient http, Model.Trino config) {
         this.http = http;
@@ -51,13 +56,46 @@ final class TrinoClient {
         }
     }
 
-    private HttpRequest.Builder builder(URI uri) {
-        var builder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
-                .header("X-Trino-User", config.user()).header("X-Trino-Time-Zone", "UTC");
-        if (!config.authorization().isEmpty()) {
+    private HttpRequest.Builder builder(URI uri) throws IOException, InterruptedException {
+        var builder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).header("X-Trino-Time-Zone", "UTC");
+        boolean authenticated = !config.tokenUrl().isEmpty() || !config.authorization().isEmpty();
+        // 認証する場合は、指定が無ければトークンの利用者のまま問い合わせる (別の名前は、なりすましになる)
+        if (!config.user().isEmpty() || !authenticated) {
+            builder.header("X-Trino-User", config.user().isEmpty() ? "gangi" : config.user());
+        }
+        if (!config.tokenUrl().isEmpty()) {
+            builder.header("Authorization", "Bearer " + token());
+        } else if (!config.authorization().isEmpty()) {
             builder.header("Authorization", Templates.apply(config.authorization(), Map.of()));
         }
         return builder;
+    }
+
+    /** 期限の1分前に取り直す。 */
+    private synchronized String token() throws IOException, InterruptedException {
+        if (token != null && System.nanoTime() < expires) {
+            return token;
+        }
+        var form = "grant_type=client_credentials&scope=openid&client_id=" + encode(config.clientId())
+                + "&client_secret=" + encode(Templates.apply(config.clientSecret(), Map.of()));
+        var response = http.send(HttpRequest.newBuilder(URI.create(config.tokenUrl()))
+                .timeout(Duration.ofSeconds(10)).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            // 応答の本文は、秘密が含まれることがあるので出さない
+            throw new IOException("トークンを取得できません: HTTP " + response.statusCode());
+        }
+        var body = JSON.readTree(response.body());
+        token = body.path("access_token").asString("");
+        if (token.isEmpty()) {
+            throw new IOException("トークンを取得できません");
+        }
+        expires = System.nanoTime() + Math.max(0, body.path("expires_in").asLong(300) - 60) * 1_000_000_000L;
+        return token;
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private JsonNode send(HttpRequest.Builder request) throws IOException, InterruptedException {

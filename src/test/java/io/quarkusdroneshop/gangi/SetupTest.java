@@ -54,6 +54,6 @@ class SetupTest {
 
         api().body(Map.of("confirm", true)).post("/api/reset").then().statusCode(204);
         api().delete("/api/clusters/S1").then().statusCode(204);
-        api().body(Map.of("url", "", "user", "", "authorization", "")).put("/api/trino").then().statusCode(200);
+        api().delete("/api/trino").then().statusCode(204);
     }
 }

@@ -619,7 +619,7 @@ async function edit(id) {
 /* ---- 監視Pod ---- */
 
 async function pods() {
-  const [clusters, targets, disks, trino, products] = await Promise.all([api('/clusters'), api('/targets'), api('/disks'), api('/trino'), api('/products')]);
+  const [clusters, targets, disks, trinos, products] = await Promise.all([api('/clusters'), api('/targets'), api('/disks'), api('/trino'), api('/products')]);
   view.innerHTML = `<div><h1>監視Pod</h1><div class="muted">テスト中に CPU、メモリ、ディスクを記録する対象を登録します</div></div>
   <div class="cols"><section><h2>対象を登録する</h2><div class="grid">
     <div><label for="cl">クラスタ</label><select id="cl">${clusters.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -647,13 +647,31 @@ async function pods() {
       d.maxUsedPercent == null ? '—' : d.maxUsedPercent + '%', `<a href="#" data-disk="${d.id}">削除</a>`])) : ''}</section>
   <section><h2>データプロダクトの評価（Trino）</h2>
     <p class="muted">負荷の間と後に、データプロダクトの表を読んで評価します。URL のホストは「ドメイン登録」が必要です。認証ヘッダーの秘密の値は <code>\${secret.名前}</code> で指定します。表の時刻は UTC とみなします。</p>
-    <div class="grid cols3"><div><label for="turl">Trino の URL</label><input id="turl" value="${esc(trino.url)}" placeholder="https://trino.example.com"></div>
-      <div><label for="tuser">ユーザー名</label><input id="tuser" value="${esc(trino.user)}"></div>
-      <div><label for="tauth">認証ヘッダー（不要なら空欄）</label><input id="tauth" value="${esc(trino.authorization)}" placeholder="Bearer \${secret.trino}"></div></div>
+    <p class="muted">サイトごとに登録します。データプロダクトは、同じサイトの接続先で読みます（サイトが空欄の接続先は、登録の無いサイトに使います）。トークンの取得元を指定すると、Keycloak などから client credentials で取り直します。</p>
+    <div class="grid cols3"><div><label for="tsite">サイト（例 A、空欄は共通）</label><input id="tsite"></div>
+      <div><label for="turl">Trino の URL</label><input id="turl" placeholder="https://trino.example.com"></div>
+      <div><label for="tuser">ユーザー名（認証する場合は空欄）</label><input id="tuser"></div>
+      <div><label for="ttoken">トークンの取得元の URL</label><input id="ttoken" placeholder="https://keycloak.example.com/realms/sso/protocol/openid-connect/token"></div>
+      <div><label for="tclient">クライアント ID</label><input id="tclient" autocomplete="off"></div>
+      <div><label for="tsecret">クライアントの秘密（名前で指定）</label><input id="tsecret" placeholder="\${secret.trino_a}" autocomplete="off"></div>
+      <div><label for="tauth">認証ヘッダー（固定の値を使う場合）</label><input id="tauth" placeholder="Bearer \${secret.trino}"></div></div>
     <div class="actions"><button type="button" id="tcheck">接続を確認</button><button type="button" class="primary" id="tsave">保存</button><span id="tfound" class="muted" role="status"></span></div>
+    ${trinos.length ? table(['サイト', 'Trino の URL', '認証', '操作'], trinos.map((t, i) => [esc(t.site || '共通'), esc(t.url), t.tokenUrl ? 'トークンを自動取得' : t.authorization ? '認証ヘッダー' : 'なし',
+      `<a href="#" data-tedit="${i}">編集</a>　<a href="#" data-tdel="${i}">削除</a>`])) : ''}
     <label for="pfile">定義ファイル（JSON）から登録する</label><input id="pfile" type="file" accept=".json,application/json">
     ${products.length ? table(['データプロダクト', '表', '遅れの基準', '操作'], products.map(p => [esc(p.name), esc(p.table), p.maxDelaySeconds + '秒', `<a href="#" data-product="${p.id}">削除</a>`])) : '<p class="muted">まだありません。</p>'}</section>`;
-  const trinoForm = () => ({url: $('turl').value.trim(), user: $('tuser').value.trim(), authorization: $('tauth').value.trim()});
+  const trinoFields = {tsite: 'site', turl: 'url', tuser: 'user', ttoken: 'tokenUrl', tclient: 'clientId', tsecret: 'clientSecret', tauth: 'authorization'};
+  const trinoForm = () => Object.fromEntries(Object.entries(trinoFields).map(([id, key]) => [key, $(id).value.trim()]));
+  view.querySelectorAll('[data-tedit]').forEach(a => a.onclick = e => {
+    e.preventDefault();
+    Object.entries(trinoFields).forEach(([id, key]) => { $(id).value = trinos[a.dataset.tedit][key]; });
+  });
+  view.querySelectorAll('[data-tdel]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm('この Trino の接続先を削除しますか？')) return;
+    await api('/trino?site=' + encodeURIComponent(trinos[a.dataset.tdel].site), {method: 'DELETE'});
+    await pods();
+  }));
   $('tcheck').onclick = guard(async () => {
     $('tfound').textContent = '確認中…';
     try {
@@ -661,7 +679,7 @@ async function pods() {
       $('tfound').textContent = '接続できました。';
     } catch (e) { $('tfound').textContent = ''; throw e; }
   });
-  $('tsave').onclick = guard(async () => { await api('/trino', {method: 'PUT', body: trinoForm()}); $('tfound').textContent = '保存しました。'; });
+  $('tsave').onclick = guard(async () => { await api('/trino', {method: 'PUT', body: trinoForm()}); await pods(); $('tfound').textContent = '保存しました。'; });
   $('pfile').onchange = guard(async () => {
     const file = $('pfile').files[0];
     if (!file) return;

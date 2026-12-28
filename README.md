@@ -333,6 +333,10 @@ script/collect-setup.py examples/droneshop-setup.json --setup-account --copy
 | 重複 | `keyColumns` が同じ行が2件以上ないか |
 | 欠落 | シナリオが取り出した注文番号（既定の名前は `orderId`、5000件まで）が `orderIdColumn` にあるか |
 
+- 接続先はサイトごとに登録します。データプロダクトの定義の `site` と同じサイトの接続先で読みます。
+- トークンの取得元・クライアント ID・秘密の名前を指定すると、client credentials でトークンを取り、期限の前に取り直します。
+  droneshop では、サイトごとの Keycloak（realm `sso`）のクライアント `openmetadata-trino` が使えます。秘密は環境変数
+  `GANGI_SECRET_TRINO_A`・`_B`・`_C` に設定します。
 - 表が読めない場合などは「評価できない」になります。不合格にはしません。
 - 表の時刻は UTC とみなします。件数には、テスト以外の書き込みも含まれます。
 - Kafka のトピックだけのデータプロダクトは、まだ評価できません。

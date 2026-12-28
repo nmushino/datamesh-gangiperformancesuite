@@ -1,10 +1,38 @@
 {
   "namespace": "quarkusdroneshop-demo",
   "clusters": [
-    {"name": "A", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-A"},
-    {"name": "B", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-B"},
-    {"name": "C", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-C"}
+    {
+      "name": "A",
+      "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-A"
+    },
+    {
+      "name": "B",
+      "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-B"
+    },
+    {
+      "name": "C",
+      "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-C"
+    }
   ],
-  "trino": {"cluster": "C", "route": "dataproducts-trino", "authorization": "Bearer ${secret.trino}"},
+  "trino": [
+    {
+      "cluster": "A",
+      "route": "dataproducts-trino",
+      "clientId": "openmetadata-trino",
+      "clientSecret": "${secret.trino_a}"
+    },
+    {
+      "cluster": "B",
+      "route": "dataproducts-trino",
+      "clientId": "openmetadata-trino",
+      "clientSecret": "${secret.trino_b}"
+    },
+    {
+      "cluster": "C",
+      "route": "dataproducts-trino",
+      "clientId": "openmetadata-trino",
+      "clientSecret": "${secret.trino_c}"
+    }
+  ],
   "products": "droneshop-dataproducts.json"
 }

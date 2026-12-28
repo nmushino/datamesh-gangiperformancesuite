@@ -662,26 +662,36 @@ public class ApiResource {
 
     @GET
     @Path("/trino")
-    public Model.Trino trino() {
-        return store.list("trino", Model.Trino.class).stream().findFirst().orElse(new Model.Trino("", "", ""));
+    public List<Model.Trino> trinos() {
+        return store.list("trino", Model.Trino.class).stream().sorted(Comparator.comparing(Model.Trino::site)).toList();
     }
 
+    /** サイトごとに1件。同じサイトは上書き。 */
     @PUT
     @Path("/trino")
-    public Model.Trino saveTrino(Model.Trino config) {
-        if (config.url().isEmpty()) {
-            store.delete("trino", "default");
-            return config;
-        }
+    public void saveTrino(Model.Trino config) {
         checkTrino(config);
-        store.put("trino", "default", config);
-        return config;
+        guard.checkBase(config.url());
+        if (!config.tokenUrl().isEmpty()) {
+            guard.checkBase(config.tokenUrl());
+        }
+        store.put("trino", config.key(), config);
+    }
+
+    @DELETE
+    @Path("/trino")
+    public void removeTrino(@QueryParam("site") String site) {
+        store.delete("trino", new Model.Trino(site, "", "", "", "", "", "").key());
     }
 
     @POST
     @Path("/trino/check")
     public void checkTrinoAccess(Model.Trino config) throws InterruptedException {
         checkTrino(config);
+        guard.checkBase(config.url());
+        if (!config.tokenUrl().isEmpty()) {
+            guard.checkBase(config.tokenUrl());
+        }
         try (var http = ScenarioClient.newHttpClient()) {
             new TrinoClient(http, config).query("SELECT 1");
         } catch (java.io.IOException e) {
@@ -689,9 +699,16 @@ public class ApiResource {
         }
     }
 
-    private void checkTrino(Model.Trino config) {
+    /** 接続先のドメイン以外を確かめる。 */
+    static void checkTrino(Model.Trino config) {
+        if (!config.site().matches("[A-Za-z0-9\\-]{0,30}")) {
+            throw new IllegalArgumentException("サイト名は英数字と - で30文字までです");
+        }
         RunService.requireSecretName(config.authorization());
-        guard.checkBase(config.url());
+        RunService.requireSecretName(config.clientSecret());
+        if (!config.tokenUrl().isEmpty() && (config.clientId().isEmpty() || config.clientSecret().isEmpty())) {
+            throw new IllegalArgumentException("トークンの取得元を指定する場合は、クライアント ID と秘密の名前も入れてください");
+        }
     }
 
     @GET
@@ -731,7 +748,7 @@ public class ApiResource {
                     p.path("source").path("table").asString(""), p.path("timeColumn").asString(""),
                     strings(p.path("keyColumns")), strings(p.path("columns")),
                     p.path("loadEffect").asString("increase"), p.path("orderIdColumn").asString(""),
-                    p.path("maxDelaySeconds").asInt(120));
+                    p.path("maxDelaySeconds").asInt(120), p.path("site").asString(""));
             checkProduct(product);
             products.add(product);
         }

@@ -23,6 +23,9 @@ import io.quarkus.test.junit.QuarkusTest;
 class ProductTest {
     private static final ConcurrentLinkedQueue<String> QUERIES = new ConcurrentLinkedQueue<>();
 
+    private static final ConcurrentLinkedQueue<String> TOKENS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<String> AUTHORIZED = new ConcurrentLinkedQueue<>();
+
     /** 最初の応答は nextUri を返し、続きで結果を返す。 */
     private static HttpServer trino() throws IOException {
         var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -33,10 +36,18 @@ class ProductTest {
             if (path.equals("/v1/statement")) {
                 var sql = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 QUERIES.add(sql);
+                var auth = exchange.getRequestHeaders().getFirst("Authorization");
+                if (auth != null) {
+                    // トークンを使う場合は、利用者の名前を送らない
+                    AUTHORIZED.add(auth + " " + exchange.getRequestHeaders().getFirst("X-Trino-User") + " " + sql);
+                }
                 var id = String.valueOf(System.nanoTime());
                 pending.put(id, sql);
                 // 別のホストを返しても、登録した接続先へ続きを問い合わせる
                 body = "{\"nextUri\":\"http://elsewhere.invalid/v1/next/" + id + "\"}";
+            } else if (path.equals("/token")) {
+                TOKENS.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                body = "{\"access_token\":\"issued\",\"expires_in\":300}";
             } else if (path.equals("/shop/order")) {
                 body = "order=A-1";
             } else {
@@ -70,21 +81,33 @@ class ProductTest {
                 "orderIdColumn", name.equals("good") ? "order_id" : "");
     }
 
+    private static Map<String, Object> onSite(String name, String table, String site) {
+        var p = new java.util.HashMap<String, Object>(product(name, table, "increase"));
+        p.put("site", site);
+        return p;
+    }
+
     @Test
     void evaluate() throws Exception {
         var server = trino();
         var url = "http://localhost:" + server.getAddress().getPort();
         try {
-            api().body(Map.of("url", url, "user", "", "authorization", "")).put("/api/trino").then().statusCode(200);
+            // サイト B は共通の接続先が無いので、B のデータプロダクトは別の接続先でトークンを取る
+            api().body(Map.of("site", "B", "url", url, "tokenUrl", url + "/token", "clientId", "c",
+                    "clientSecret", "${secret.trino_test}")).put("/api/trino").then().statusCode(204);
+            api().body(Map.of("site", "B", "url", url, "clientId", "c", "clientSecret", "plain-value",
+                    "tokenUrl", url + "/token")).put("/api/trino").then().statusCode(400);
+            api().body(Map.of("url", url, "user", "", "authorization", "")).put("/api/trino").then().statusCode(204);
             // SQL に入れられない名前は受け付けない
             api().body(Map.of("products", List.of(product("bad", "t; DROP TABLE x", "increase"))))
                     .post("/api/products/import").then().statusCode(400);
             var imported = api().body(Map.of("products", List.of(product("good", "s.good", "increase"),
                     product("dup", "s.dup", "increase"), product("empty", "s.empty", "increase"),
                     product("rare", "s.empty_rare", "sometimes"), product("broken", "s.broken", "increase"),
+                    onSite("b", "s.b_table", "B"),
                     Map.of("name", "kafka-only", "source", Map.of("type", "kafka-offset", "topic", "t")))))
                     .post("/api/products/import").then().statusCode(200).extract().jsonPath();
-            assertEquals(5, imported.getInt("added"));
+            assertEquals(6, imported.getInt("added"));
             assertEquals(1, imported.getInt("skipped"));
             var ids = api().get("/api/products").then().extract().jsonPath().getList("id", String.class);
 
@@ -115,9 +138,16 @@ class ProductTest {
             assertEquals(0, report.getInt("productChecks.find { it.name == 'good' }.lost"));
             assertFalse(report.getBoolean("passed"));
             assertTrue(QUERIES.stream().anyMatch(q -> q.contains("IN ('A-1')")));
+            // B のデータプロダクトだけ、取得したトークンで読む
+            assertEquals("pass", report.getString("productChecks.find { it.name == 'b' }.verdict"));
+            assertEquals(1, TOKENS.size());
+            assertTrue(TOKENS.peek().contains("grant_type=client_credentials"));
+            assertFalse(AUTHORIZED.isEmpty());
+            assertTrue(AUTHORIZED.stream().allMatch(a -> a.startsWith("Bearer issued null ") && a.contains("b_table")));
             api().get("/api/reports/" + run + "/export?format=html").then().statusCode(200);
             api().delete("/api/reports/" + run).then().statusCode(204);
         } finally {
+            api().delete("/api/trino?site=B").then().statusCode(204);
             server.stop(0);
         }
     }

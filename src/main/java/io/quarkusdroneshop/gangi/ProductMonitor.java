@@ -15,15 +15,24 @@ import java.util.Set;
 final class ProductMonitor {
     private static final String NOW = "CAST(current_timestamp AT TIME ZONE 'UTC' AS timestamp(3))";
 
-    private final TrinoClient trino;
+    private final Map<String, TrinoClient> sites;
     private final List<Model.Product> products;
     private final Map<String, Long> delays = new LinkedHashMap<>();
     private final long started = System.nanoTime();
     private Thread thread;
 
-    ProductMonitor(TrinoClient trino, List<Model.Product> products) {
-        this.trino = trino;
+    /** sites は、サイト名ごとの接続先。空の名前は、登録の無いサイトに使う。 */
+    ProductMonitor(Map<String, TrinoClient> sites, List<Model.Product> products) {
+        this.sites = sites;
         this.products = products;
+    }
+
+    private TrinoClient trino(Model.Product p) throws IOException {
+        var client = sites.getOrDefault(p.site(), sites.get(""));
+        if (client == null) {
+            throw new IOException("このサイトの Trino が登録されていません: " + p.site());
+        }
+        return client;
     }
 
     boolean needsOrderIds() {
@@ -51,7 +60,7 @@ final class ProductMonitor {
             return;
         }
         try {
-            var row = trino.query("SELECT date_diff('second', max(" + p.timeColumn() + "), " + NOW + ") FROM "
+            var row = trino(p).query("SELECT date_diff('second', max(" + p.timeColumn() + "), " + NOW + ") FROM "
                     + p.table() + since(p)).getFirst();
             if (!row.path(0).isNull()) {
                 synchronized (this) {
@@ -99,7 +108,7 @@ final class ProductMonitor {
         }
         var failed = new ArrayList<String>();
         try {
-            var present = trino.query("SHOW COLUMNS FROM " + p.table()).stream()
+            var present = trino(p).query("SHOW COLUMNS FROM " + p.table()).stream()
                     .map(r -> r.path(0).asString("").toLowerCase(Locale.ROOT)).toList();
             var missing = p.columns().stream().filter(c -> !present.contains(c)).toList();
             if (!missing.isEmpty()) {
@@ -109,7 +118,7 @@ final class ProductMonitor {
                 return result(p, "pass", null, null, null, null, null, "列だけを確かめました");
             }
             var where = since(p);
-            rows = number("SELECT count(*) FROM " + p.table() + where);
+            rows = number(p, "SELECT count(*) FROM " + p.table() + where);
             if (rows == 0) {
                 return p.loadEffect().equals("increase")
                         ? result(p, "fail", rows, delay, null, null, null, "負荷の間に行が増えていません")
@@ -117,7 +126,7 @@ final class ProductMonitor {
             }
             if (!p.keyColumns().isEmpty()) {
                 var keys = String.join(", ", p.keyColumns());
-                duplicates = number("SELECT count(*) FROM (SELECT " + keys + " FROM " + p.table() + where
+                duplicates = number(p, "SELECT count(*) FROM (SELECT " + keys + " FROM " + p.table() + where
                         + " GROUP BY " + keys + " HAVING count(*) > 1) AS d");
                 if (duplicates > 0) {
                     failed.add("重複があります");
@@ -128,7 +137,7 @@ final class ProductMonitor {
                 long found = 0;
                 for (int i = 0; i < ids.size(); i += 500) {
                     var list = "'" + String.join("','", ids.subList(i, Math.min(ids.size(), i + 500))) + "'";
-                    found += number("SELECT count(DISTINCT " + p.orderIdColumn() + ") FROM " + p.table() + " WHERE "
+                    found += number(p, "SELECT count(DISTINCT " + p.orderIdColumn() + ") FROM " + p.table() + " WHERE "
                             + p.orderIdColumn() + " IN (" + list + ")");
                 }
                 sent = (long) ids.size();
@@ -148,8 +157,8 @@ final class ProductMonitor {
                 String.join("、", failed));
     }
 
-    private long number(String sql) throws IOException, InterruptedException {
-        return trino.query(sql).getFirst().path(0).asLong();
+    private long number(Model.Product p, String sql) throws IOException, InterruptedException {
+        return trino(p).query(sql).getFirst().path(0).asLong();
     }
 
     private static Model.ProductCheck result(Model.Product p, String verdict, Long rows, Long delay, Long duplicates,

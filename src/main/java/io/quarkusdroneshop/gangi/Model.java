@@ -173,12 +173,25 @@ public final class Model {
         }
     }
 
-    /** データプロダクトを読む Trino。authorization は ${secret.名前} で書く。 */
-    public record Trino(String url, String user, String authorization) {
+    /**
+     * データプロダクトを読む Trino。site が空の接続先は、同じサイトの登録が無いデータプロダクトに使う。
+     * tokenUrl があれば client credentials でトークンを取る。clientSecret と authorization は ${secret.名前} で書く。
+     */
+    public record Trino(String site, String url, String user, String authorization, String tokenUrl, String clientId,
+            String clientSecret) {
         public Trino {
+            site = site == null ? "" : site.strip();
             url = url == null ? "" : url.strip();
-            user = user == null || user.isBlank() ? "gangi" : user.strip();
+            user = user == null ? "" : user.strip();
             authorization = authorization == null ? "" : authorization.strip();
+            tokenUrl = tokenUrl == null ? "" : tokenUrl.strip();
+            clientId = clientId == null ? "" : clientId.strip();
+            clientSecret = clientSecret == null ? "" : clientSecret.strip();
+        }
+
+        /** 保存名。 */
+        String key() {
+            return site.isEmpty() ? "default" : "site-" + site;
         }
     }
 
@@ -187,8 +200,9 @@ public final class Model {
      * keyColumns が空なら重複、orderIdColumn が空なら欠落を調べない。
      */
     public record Product(String id, String name, String table, String timeColumn, List<String> keyColumns,
-            List<String> columns, String loadEffect, String orderIdColumn, Integer maxDelaySeconds) {
+            List<String> columns, String loadEffect, String orderIdColumn, Integer maxDelaySeconds, String site) {
         public Product {
+            site = site == null ? "" : site.strip();
             timeColumn = timeColumn == null ? "" : timeColumn;
             keyColumns = keyColumns == null ? List.of() : keyColumns;
             columns = columns == null ? List.of() : columns;

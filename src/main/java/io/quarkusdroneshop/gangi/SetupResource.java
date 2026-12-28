@@ -106,14 +106,26 @@ public class SetupResource {
             saves.add(() -> store.put("targets", saved.id(), saved));
         }
 
-        if (file.has("trino")) {
-            var node = file.path("trino");
-            var trino = new Model.Trino(node.path("url").asString(""), node.path("user").asString(""),
-                    node.path("authorization").asString(""));
-            RunService.requireSecretName(trino.authorization());
+        var trinoNodes = new ArrayList<JsonNode>();
+        if (file.path("trino").isArray()) {
+            file.path("trino").forEach(trinoNodes::add);
+        } else if (file.path("trino").isObject()) {
+            trinoNodes.add(file.path("trino"));
+        }
+        var sites = store.list("trino", Model.Trino.class).stream().map(Model.Trino::site).toList();
+        for (var node : trinoNodes) {
+            var trino = new Model.Trino(node.path("site").asString(""), node.path("url").asString(""),
+                    node.path("user").asString(""), node.path("authorization").asString(""),
+                    node.path("tokenUrl").asString(""), node.path("clientId").asString(""),
+                    node.path("clientSecret").asString(""));
+            ApiResource.checkTrino(trino);
             guard.checkBase(trino.url(), newHosts);
-            items.add(new Item("Trino", trino.url(), !store.list("trino", Model.Trino.class).isEmpty()));
-            saves.add(() -> store.put("trino", "default", trino));
+            if (!trino.tokenUrl().isEmpty()) {
+                guard.checkBase(trino.tokenUrl(), newHosts);
+            }
+            items.add(new Item("Trino", (trino.site().isEmpty() ? "" : trino.site() + " ") + trino.url(),
+                    sites.contains(trino.site())));
+            saves.add(() -> store.put("trino", trino.key(), trino));
         }
 
         var disks = store.list("disks", Model.Disk.class);

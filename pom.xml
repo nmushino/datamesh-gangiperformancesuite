@@ -54,6 +54,10 @@
           <systemPropertyVariables>
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
           </systemPropertyVariables>
+          <!-- テストで使うダミーの秘密 -->
+          <environmentVariables>
+            <GANGI_SECRET_TRINO_TEST>dummy-value</GANGI_SECRET_TRINO_TEST>
+          </environmentVariables>
         </configuration>
       </plugin>
     </plugins>
