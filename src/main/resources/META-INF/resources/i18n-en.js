@@ -1175,4 +1175,6 @@ window.GANGI_EN = [
 ["メモリ使用量", "Memory usage"],
 ["リソース：{}", "Resources: {}"],
 ["入力欄には、次に送る値を入れて表示しています。", "The fields are filled with the values sent next."],
+["結果を保存", "Save result"],
+["保存したファイルには、入力した値と応答がそのまま入ります。共有する前に中身を確認してください。", "The saved file contains the entered values and responses as they are. Check it before sharing."],
 ];

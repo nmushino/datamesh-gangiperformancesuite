@@ -287,6 +287,32 @@ function filled(html, url, later) {
   return changed ? '<!doctype html>' + doc.documentElement.outerHTML : null;
 }
 
+/* 表示中の実行結果を、1つの HTML にする。内容は画面と同じ（認証のヘッダーと秘密の値は伏せた後のもの） */
+async function savePreview(scenario, r) {
+  const css = await (await fetch('app.css')).text();
+  const now = new Date();
+  const block = (label, text) => text ? `<div class="muted">${label}</div><pre>${esc(text)}</pre>` : '';
+  const data = r.rowCount ? r.columns.map((name, i) => `${name}=${r.rows[r.row]?.[i] ?? ''}`).join('\n') : '';
+  const steps = r.steps.map((st, i) => {
+    const page = st.page && framed(filled(st.page, st.url, r.steps.slice(i + 1)) || st.page, st.url);
+    return `<section><h2>${esc(st.name)}　${st.ok == null ? '' : st.ok ? '✓ 成功' : '✕ 失敗'}${st.status ? `　HTTP ${st.status}　${st.ms} ms` : ''}</h2>
+      ${st.error ? `<p class="ng">${esc(st.error)}</p>` : ''}<pre>${esc(st.method)} ${esc(st.url)}</pre>
+      ${block('ヘッダー', Object.entries(st.headers).map(([k, v]) => `${k}: ${v}`).join('\n'))}${block('送信内容', st.body)}
+      ${page ? `<div class="muted">画面</div><iframe class="page" sandbox="" title="${esc(st.name)} の画面" srcdoc="${esc(page)}"></iframe>` : ''}
+      ${st.response ? `<details><summary>応答のソース</summary><pre>${esc(st.response)}</pre></details>` : ''}</section>`;
+  }).join('');
+  const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>実行結果 ${esc(scenario.name)}</title><style>${css}</style></head>
+    <body><main><h1>実行した結果</h1><p>${esc(scenario.name)}　${esc(scenario.baseUrl)}　${esc(now.toLocaleString('ja-JP'))}${r.rowCount ? `　CSV の${r.row + 1}行目` : ''}</p>
+    ${data ? `<section><h2>使ったデータ</h2><pre>${esc(data)}</pre></section>` : ''}${steps}</main></body></html>`;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([html], {type: 'text/html'}));
+  const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(n => String(n).padStart(2, '0')).join('');
+  link.download = `gangi-preview-${stamp}.html`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
 /* 登録したシナリオを、CSV の行を選んで確かめる */
 async function preview(id) {
   const s = (await api('/scenarios')).find(x => x.id === id);
@@ -370,7 +396,8 @@ async function preview(id) {
       <section id="result"><h2>${r.replayed ? '画面で実行した結果' : r.sent ? '実行した結果' : 'シナリオプレビュー'}${r.rowCount ? `（${r.row + 1}行目）` : ''}</h2>
         ${r.sent ? '' : '<p class="muted">まだ送っていません。応答から取り出す値と Cookie は、実行するまで分かりません。</p>'}
         ${r.replayed ? '<p class="muted">ポップアップのブラウザが送った内容と応答です。応答時間はブラウザで測った値です。</p>' : ''}
-        <div class="actions"><button class="primary" id="watch">${r.rowCount ? 'この行を画面で実行' : '画面で実行'}</button><button id="run">${r.rowCount ? 'この行で実行' : '1人で実行'}</button>${r.rowCount > 1 ? '<button id="runAll">上から順に実行</button>' : ''}<button id="showAll" hidden>上から順に実行した結果</button>${r.sent ? '<button id="back">シナリオプレビューに戻る</button>' : ''}</div>
+        <div class="actions"><button class="primary" id="watch">${r.rowCount ? 'この行を画面で実行' : '画面で実行'}</button><button id="run">${r.rowCount ? 'この行で実行' : '1人で実行'}</button>${r.rowCount > 1 ? '<button id="runAll">上から順に実行</button>' : ''}<button id="showAll" hidden>上から順に実行した結果</button>${r.sent ? '<button id="save">結果を保存</button><button id="back">シナリオプレビューに戻る</button>' : ''}</div>
+        ${r.sent ? '<p class="muted">保存したファイルには、入力した値と応答がそのまま入ります。共有する前に中身を確認してください。</p>' : ''}
         ${r.steps.map((st, i) => `<details open><summary>${esc(st.name)}　${st.ok == null ? '' : resultBadge(st.ok, st.error)}
           ${st.status ? `${statusBadge(st.status, 'HTTP ' + st.status)} <span class="muted">${st.ms} ms</span>` : ''}</summary>
           <pre>${esc(st.method)} ${esc(st.url)}</pre>${block('ヘッダー', headers(st.headers))}${block('送信内容', st.body)}${st.page ? `<div class="muted">画面</div><iframe class="page" sandbox="" data-page="${i}" title="${esc(st.name)} の画面"></iframe>
@@ -409,6 +436,7 @@ async function preview(id) {
     });
     if ($('runAll')) $('runAll').onclick = guard(async () => runAll(r.rowCount));
     drawAll();
+    if ($('save')) $('save').onclick = guard(async () => savePreview(s, r));
     if ($('back')) $('back').onclick = guard(async () => show(r.row, false));
   };
   view.innerHTML = `<div><h1>シナリオのプレビュー</h1><div>${esc(s.name)}　<span class="muted">${esc(s.baseUrl)}</span></div></div>
