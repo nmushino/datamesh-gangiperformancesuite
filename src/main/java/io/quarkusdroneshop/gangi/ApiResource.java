@@ -661,6 +661,18 @@ public class ApiResource {
     }
 
     @GET
+    @Path("/features")
+    public Model.Features features() {
+        return store.list("features", Model.Features.class).stream().findFirst().orElse(new Model.Features(true));
+    }
+
+    @PUT
+    @Path("/features")
+    public void saveFeatures(Model.Features features) {
+        store.put("features", "default", features);
+    }
+
+    @GET
     @Path("/trino")
     public List<Model.Trino> trinos() {
         return store.list("trino", Model.Trino.class).stream().sorted(Comparator.comparing(Model.Trino::site)).toList();
@@ -829,7 +841,7 @@ public class ApiResource {
             case "csv" -> Exporter.csv(r);
             case "junit" -> Exporter.junit(r);
             case "html" -> Exporter.html(r, mapper.writeValueAsString(r),
-                    mapper.writeValueAsString(earlier(r).stream().findFirst().orElse(null)));
+                    mapper.writeValueAsString(earlier(r).stream().findFirst().orElse(null)), features().dataMesh());
             default -> throw new IllegalArgumentException("format は csv / html / junit です");
         };
         var ext = type.equals("junit") ? "xml" : type;

@@ -404,7 +404,7 @@ async function edit(id) {
   const field = (label, cls, value) => `<div><label>${label}<input class="${cls}" value="${esc(value)}"></label></div>`;
   const area = (label, cls, value, rows) => `<label>${label}<textarea class="${cls}" rows="${rows}">${esc(value)}</textarea></label>`;
   // データ到達の確認：このステップで送ったデータが、利用側の API に現れるまでを測る
-  const arrivalHtml = a => `<details class="arrival" ${a ? 'open' : ''}><summary>データ到達の確認（任意）</summary>
+  const arrivalHtml = a => `<details class="arrival mesh" ${a ? 'open' : ''}><summary>データ到達の確認（任意）</summary>
     <p class="muted">このステップが成功したあと、下の URL を問い合わせて、データが現れるまでの時間を測ります。URL を空にすると確認しません。</p>
     <div class="stepRow arrivalTo">${field('データプロダクト名', 'aProduct', a?.product || '')}${field('確認する URL（パス、または登録ドメインのURL）', 'aUrl', a?.url || '')}${field('含まれていれば到着とする文字', 'aExpect', a?.expectText || '')}</div>
     <div class="stepRow arrivalSlo">${field('到達時間の基準 p95（秒以内）', 'aSlo', a?.sloSeconds ?? 5)}${field('欠落の基準（%以内）', 'aLost', a?.maxLostPercent ?? 0)}${field('待つ時間の上限（秒）', 'aTimeout', a?.timeoutSeconds ?? 30)}
@@ -645,7 +645,7 @@ async function pods() {
     <div class="actions"><button type="button" id="dcheck">接続を確認</button><button type="button" class="primary" id="dadd">登録する</button><span id="dfound" class="muted" role="status"></span></div>
     ${disks.length ? table(['表示名', 'URL', 'プロジェクト / PVC', '上限', '操作'], disks.map(d => [esc(d.name), esc(d.url), `${esc(d.namespace)} / ${esc(d.claim || '全部')}`,
       d.maxUsedPercent == null ? '—' : d.maxUsedPercent + '%', `<a href="#" data-disk="${d.id}">削除</a>`])) : ''}</section>
-  <section><h2>データプロダクトの評価（Trino）</h2>
+  <section class="mesh"><h2>データプロダクトの評価（Trino）</h2>
     <p class="muted">負荷の間と後に、データプロダクトの表を読んで評価します。URL のホストは「ドメイン登録」が必要です。認証ヘッダーの秘密の値は <code>\${secret.名前}</code> で指定します。表の時刻は UTC とみなします。</p>
     <p class="muted">サイトごとに登録します。データプロダクトは、同じサイトの接続先で読みます（サイトが空欄の接続先は、登録の無いサイトに使います）。トークンの取得元を指定すると、Keycloak などから client credentials で取り直します。</p>
     <div class="grid cols3"><div><label for="tsite">サイト（例 A、空欄は共通）</label><input id="tsite"></div>
@@ -818,6 +818,10 @@ async function settings() {
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
       <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
+  <section><h2>データメッシュの機能</h2>
+    <label class="check"><input type="checkbox" id="meshOn" ${document.body.classList.contains('no-mesh') ? '' : 'checked'}>データメッシュの機能を使う</label>
+    <p class="muted">外すと、データプロダクトの評価、データ到達の確認、コンシューマーラグ、他ドメインへの影響、カタログへの反映を表示せず、テストでも確認しません。登録した内容は残ります。</p>
+    <span id="meshSaved" class="muted" role="status"></span></section>
   <section><h2>一括設定</h2>
     <p class="muted">ドメイン、クラスタ、監視Pod、Trino、ディスク監視、データプロダクトを、1つの JSON から登録します。同じ名前は上書きします。JSON は <code>script/collect-setup.py</code> でクラスタから作れます。</p>
     <div class="grid"><div><label for="sfile">JSON ファイルを選ぶ</label><input id="sfile" type="file" accept=".json,application/json"></div>
@@ -831,6 +835,11 @@ async function settings() {
     <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
     <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
     <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
+  $('meshOn').onchange = guard(async () => {
+    await api('/features', {method: 'PUT', body: {dataMesh: $('meshOn').checked}});
+    await applyFeatures();
+    $('meshSaved').textContent = '保存しました。';
+  });
   $('splan').onclick = guard(async () => {
     const chosen = $('sfile').files[0];
     const text = $('spaste').value.trim() || (chosen ? await chosen.text() : '');
@@ -976,17 +985,17 @@ async function test(id) {
       </div></section>
     <section><h2>増え方のプレビュー</h2><div id="preview"></div><div id="planBox" class="planText"><h3>増え方の内容</h3><p id="planNote" class="summary" role="status"></p></div><div id="narrowBox" class="planText"><h3>限界調査内容</h3><p id="narrowNote" class="summary" role="status"></p></div>
       <div class="actions"><button type="button" id="reroll">乱数を引き直す</button></div></section>
-    <section><h2>他ドメインへの影響（任意）</h2>
+    <section class="mesh"><h2>他ドメインへの影響（任意）</h2>
       <p class="muted">負荷をかけないシナリオを1人だけ流し続け、負荷の前と負荷中の応答時間を比べます。応答が1.5倍かつ0.1秒以上遅くなる、エラーが増える、SLO を満たさない場合は不合格です。</p>
       <div id="watchList">${list.map(s => `<label class="check"><input type="checkbox" class="watch" value="${s.id}">${esc(s.name)}（${esc(hostOf(s.baseUrl))}）</label>`).join('')}</div>
       <div class="grid">${num('負荷の前に基準を測る時間（秒）', 'baseSec', 30)}</div></section>
-    <section><h2>コンシューマーラグ（任意）</h2>
+    <section class="mesh"><h2>コンシューマーラグ（任意）</h2>
       <p class="muted">テストの間、3秒おきに読みます。取得元は Kafka Exporter の /metrics か、Prometheus の問い合わせ URL です（登録したドメインに限ります）。</p>
       <div class="stepRow lagRow"><div><label for="lagUrl">取得元の URL（空欄は測らない）</label><input id="lagUrl" placeholder="http://localhost:8088/metrics"></div>
         <div><label for="lagGroup">グループ名の一部（空欄は全部）</label><input id="lagGroup"></div>
         <div><label for="lagMax">ラグの上限（件、空欄は判定しない）</label><input id="lagMax" type="number" min="0"></div></div>
       <label for="lagAuth">認証ヘッダー（必要な場合。値は \${secret.名前} で指定）</label><input id="lagAuth" placeholder="Bearer \${secret.prometheus}"></section>
-    <section><h2>データプロダクトの評価（任意）</h2>
+    <section class="mesh"><h2>データプロダクトの評価（任意）</h2>
       ${products.length ? products.map(p => `<label class="check"><input type="checkbox" class="product" value="${p.id}">${esc(p.name)}</label>`).join('')
         + `<label class="check"><input type="checkbox" id="allProducts">すべて選ぶ</label>
       <div class="grid">${num('負荷の後、反映を待つ時間（秒）', 'settle', 60)}<div><label for="orderVar">注文番号の「取り出す値」の名前</label><input id="orderVar" value="orderId"></div></div>`
@@ -1392,7 +1401,7 @@ function reportManage(r) {
 function catalogPanel(r) {
   if (!(r.products || []).length) return;
   const pane = view.querySelector('[data-pane="summary"]');
-  pane.insertAdjacentHTML('beforeend', `<section><h2>カタログに反映（OpenMetadata）</h2>
+  pane.insertAdjacentHTML('beforeend', `<section class="mesh"><h2>カタログに反映（OpenMetadata）</h2>
     <p class="muted">同じ名前のデータプロダクトの、カスタムプロパティ loadTestResult に結果を書きます。トークンは環境変数 GANGI_SECRET_OPENMETADATA から読みます。</p>
     <label for="omUrl">OpenMetadata の URL（登録したドメイン）</label><input id="omUrl" placeholder="http://localhost:8088">
     <div class="actions"><button type="button" id="omShow">内容を確認</button><button type="button" id="omSend" disabled>カタログに反映</button></div>
@@ -1464,8 +1473,14 @@ async function report(id) {
 }
 
 const routes = {dashboard, domains, scenarios, preview, edit, pods, test, running, report, reports, compare, settings, schedules};
+const applyFeatures = async () => {
+  const features = await api('/features');
+  document.body.classList.toggle('no-mesh', !features.dataMesh);
+  return features;
+};
 const route = guard(async () => {
   clearInterval(timer);
+  await applyFeatures();
   const [name, id] = location.hash.slice(1).split('/');
   document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + name));
   await (routes[name] || dashboard)(id);

@@ -19,6 +19,11 @@ public final class Model {
             this(name, method, path, headers, body, expectStatus, expectText, extracts, thinkMinMs, thinkMaxMs, null, null);
         }
 
+        Step withoutArrival() {
+            return new Step(name, method, path, headers, body, expectStatus, expectText, extracts, thinkMinMs,
+                    thinkMaxMs, goalSeconds, null);
+        }
+
         public Step(String name, String method, String path, Map<String, String> headers, String body,
                 String expectStatus, String expectText, List<Extract> extracts, Integer thinkMinMs,
                 Integer thinkMaxMs, Double goalSeconds) {
@@ -66,6 +71,13 @@ public final class Model {
     public record Hop(String name, String url, String expectText) {
     }
 
+    /** 使う機能の切り替え。dataMesh が false なら、データメッシュ向けの確認を行わず、表示もしない。 */
+    public record Features(Boolean dataMesh) {
+        public Features {
+            dataMesh = dataMesh == null || dataMesh;
+        }
+    }
+
     public record Scenario(String id, String name, String baseUrl, List<Step> steps, String csv,
             String updatedAt) {
     }
@@ -74,6 +86,11 @@ public final class Model {
             int stepSeconds, long seed, double goalP95Seconds, double maxErrorPercent, int targetUsers,
             boolean autoStop, boolean consent, List<String> targetIds, String mode, Integer precision, Integer repeats,
             Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar) {
+        /** データメッシュ向けの確認を外した条件。 */
+        RunConfig withoutDataMesh() {
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar);
+        }
+
         public RunConfig {
             productIds = productIds == null ? List.of() : productIds;
             settleSeconds = settleSeconds == null ? 60 : settleSeconds;

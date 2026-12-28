@@ -38,12 +38,12 @@ final class Exporter {
     }
 
     /** 画面と同じ表示を、1つのファイルだけで開ける形にする。 */
-    static String html(Model.Report r, String json, String previous) {
+    static String html(Model.Report r, String json, String previous, boolean dataMesh) {
         // </script> がデータに含まれても、そこでスクリプトが終わらないようにする
         var data = json.replace("<", "\\u003c");
         var base = previous.replace("<", "\\u003c");
         return "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\"><title>負荷レポート " + escape(name(r))
-                + "</title><style>" + resource("app.css") + "</style></head><body><main id=\"view\"></main><script>"
+                + "</title><style>" + resource("app.css") + "</style></head><body" + (dataMesh ? "" : " class=\"no-mesh\"") + "><main id=\"view\"></main><script>"
                 + resource("report.js") + "\nconst view = document.getElementById('view');\nview.innerHTML = reportHtml("
                 + data + ", '', " + base + ");\nbindTabs(view);</script></body></html>\n";
     }

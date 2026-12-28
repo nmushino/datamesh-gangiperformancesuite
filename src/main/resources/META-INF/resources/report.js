@@ -480,10 +480,11 @@ function reportHtml(r, actions = '', base = null) {
       <span class="verdict ${r.passed ? 'pass' : 'fail'}">${r.passed ? '✓ 合格' : '✕ 不合格'}　目標 ${c.targetUsers}人</span></div>
     ${actions ? `<div class="actions" style="margin:0">${actions}</div>` : ''}
     ${worse ? `<div class="alert">▼ 比較対象より悪化した項目が ${worse}件あります。「比較」を確認してください。</div>` : ''}
-    ${(r.products || []).some(p => !p.passed) ? '<div class="alert">▲ データの到達目標（SLO）を満たしていません。「サマリー」を確認してください。</div>' : ''}
-    ${(r.productChecks || []).some(p => p.verdict === 'fail') ? '<div class="alert">▲ 不合格のデータプロダクトがあります。「サマリー」を確認してください。</div>' : ''}
-    ${(r.watches || []).some(w => w.degraded) ? '<div class="alert">▲ 他ドメインに影響が出ています。「サマリー」を確認してください。</div>' : ''}
-    ${r.lag && !r.lag.passed ? '<div class="alert">▲ コンシューマーラグが上限を超えたか、取得できませんでした。</div>' : ''}
+    ${(r.products || []).some(p => !p.passed) ? '<div class="alert mesh">▲ データの到達目標（SLO）を満たしていません。「サマリー」を確認してください。</div>' : ''}
+    ${(r.productChecks || []).some(p => p.verdict === 'fail') ? '<div class="alert mesh">▲ 不合格のデータプロダクトがあります。「サマリー」を確認してください。</div>' : ''}
+    ${(r.watches || []).some(w => w.degraded) ? '<div class="alert mesh">▲ 他ドメインに影響が出ています。「サマリー」を確認してください。</div>' : ''}
+    ${r.lag && !r.lag.passed ? '<div class="alert mesh">▲ コンシューマーラグが上限を超えたか、取得できませんでした。</div>' : ''}
+    ${(r.products || []).length || (r.productChecks || []).length || (r.watches || []).length || r.lag ? '<p class="muted mesh-off">データメッシュの項目は表示していません（「設定」で切り替えます）。合否は、実行したときの結果のままです。</p>' : ''}
     ${(r.disks || []).some(d => !d.passed) ? '<div class="alert">▲ ディスクの使用率が上限を超えたか、取得できませんでした。</div>' : ''}
     ${growth.map(g => `<div class="alert">▲ ${esc(g)}</div>`).join('')}
     <div class="kpis">
@@ -555,7 +556,7 @@ function productResults(r) {
   const list = r.products || [];
   if (!list.length) return '';
   const judged = (value, ok) => `<span class="${ok ? 'good' : 'bad'}">${value}</span>`;
-  return `<section><h2>データの到達目標（SLO）</h2><p class="muted">送ったデータが、時間内に漏れなく届いたかを判定します。</p>${table(['データプロダクト', '判定', '到達時間 p95', '到達時間 p50 / 最大', '到達 / 確認', '欠落', '重複'], list.map(p => [
+  return `<section class="mesh"><h2>データの到達目標（SLO）</h2><p class="muted">送ったデータが、時間内に漏れなく届いたかを判定します。</p>${table(['データプロダクト', '判定', '到達時間 p95', '到達時間 p50 / 最大', '到達 / 確認', '欠落', '重複'], list.map(p => [
     esc(p.name), p.passed ? '<span class="st st-ok">✓ 達成</span>' : '<span class="st st-ng">✕ 未達</span>',
     p.arrived ? judged(sec(p.p95Ms) + '秒', p.p95Ms <= p.sloSeconds * 1000) + `<div class="muted">基準 ${p.sloSeconds}秒</div>` : '—',
     p.arrived ? `${sec(p.p50Ms)}秒 / ${sec(p.maxMs)}秒` : '—', `${num(p.arrived)} / ${num(p.checked)}`,
@@ -599,7 +600,7 @@ function watchResults(r) {
   const list = r.watches || [];
   if (!list.length) return '';
   const value = (ms, n) => n ? sec(ms) + '秒' : '—';
-  return `<section><h2>他ドメインへの影響</h2>${table(['シナリオ', '対象', '判定', '負荷の前 p95', '負荷中 p95', 'エラー率（前 → 中）', 'SLO'], list.map(w => [
+  return `<section class="mesh"><h2>他ドメインへの影響</h2>${table(['シナリオ', '対象', '判定', '負荷の前 p95', '負荷中 p95', 'エラー率（前 → 中）', 'SLO'], list.map(w => [
     esc(w.name), esc(w.baseUrl), w.degraded ? '<span class="st st-ng">✕ 影響あり</span>' : '<span class="st st-ok">✓ 影響なし</span>',
     value(w.baselineP95Ms, w.baselineRequests), value(w.loadP95Ms, w.loadRequests), `${w.baselineErrorPercent}% → ${w.loadErrorPercent}%`,
     w.products.length ? w.products.map(p => `${esc(p.name)} ${p.passed ? '✓' : '✕'}`).join('、') : '—']))}</section>`;
@@ -611,7 +612,7 @@ function lagResults(r) {
   if (!l) return '';
   const top = Math.max(1, ...l.points.map(p => p.total)), end = Math.max(1, l.points.at(-1)?.second || 1);
   const line = l.points.map(p => `${(40 + 600 * p.second / end).toFixed(1)},${(130 - 110 * p.total / top).toFixed(1)}`).join(' ');
-  return `<section><h2>コンシューマーラグ</h2>${l.stats.length ? `<svg viewBox="0 0 660 150" role="img" aria-label="ラグの合計の推移" style="width:100%">
+  return `<section class="mesh"><h2>コンシューマーラグ</h2>${l.stats.length ? `<svg viewBox="0 0 660 150" role="img" aria-label="ラグの合計の推移" style="width:100%">
       <line x1="40" y1="130" x2="640" y2="130" stroke="#c9d1d9"/><polyline points="${line}" fill="none" stroke="#2747ad" stroke-width="2"/>
       <text x="34" y="24" text-anchor="end" font-size="11">${num(top)}</text><text x="34" y="133" text-anchor="end" font-size="11">0</text>
       <text x="640" y="146" text-anchor="end" font-size="11">${clock(end)}</text></svg>
@@ -627,7 +628,7 @@ function productChecks(r) {
   const count = v => list.filter(p => p.verdict === v).length;
   const badge = {pass: '<span class="st st-ok">✓ 合格</span>', fail: '<span class="st st-ng">✕ 不合格</span>', unknown: '<span class="st st-other">評価できない</span>'};
   const n = v => v == null ? '—' : num(v);
-  return `<section style="margin-top:24px"><h2>データプロダクトの評価</h2>
+  return `<section class="mesh" style="margin-top:24px"><h2>データプロダクトの評価</h2>
     <p>${list.length}個中、合格 ${count('pass')}個、不合格 ${count('fail')}個、評価できない ${count('unknown')}個</p>
     ${table(['データプロダクト', '判定', '増えた件数', '遅れの最大 / 基準', '重複', '欠落 / 送った注文', '理由'], list.map(p => [
       `${esc(p.name)}<div class="muted">${esc(p.table)}</div>`, badge[p.verdict], n(p.rows),

@@ -146,7 +146,23 @@ class ProductTest {
             assertTrue(AUTHORIZED.stream().allMatch(a -> a.startsWith("Bearer issued null ") && a.contains("b_table")));
             api().get("/api/reports/" + run + "/export?format=html").then().statusCode(200);
             api().delete("/api/reports/" + run).then().statusCode(204);
+
+            // データメッシュの機能を使わない設定では、同じ条件でも Trino に問い合わせない
+            api().body(Map.of("dataMesh", false)).put("/api/features").then().statusCode(204);
+            int before = QUERIES.size();
+            var plain = api().body(config).post("/api/run").then().statusCode(200).extract().jsonPath()
+                    .getString("id");
+            for (int i = 0; i < 100 && !api().get("/api/run").jsonPath().getBoolean("finished"); i++) {
+                Thread.sleep(200);
+            }
+            var off = api().get("/api/reports/" + plain).then().statusCode(200).extract().jsonPath();
+            assertTrue(off.getList("productChecks") == null || off.getList("productChecks").isEmpty());
+            assertEquals(before, QUERIES.size());
+            assertTrue(api().get("/api/reports/" + plain + "/export?format=html").asString()
+                    .contains("<body class=\"no-mesh\">"));
+            api().delete("/api/reports/" + plain).then().statusCode(204);
         } finally {
+            api().body(Map.of("dataMesh", true)).put("/api/features").then().statusCode(204);
             api().delete("/api/trino?site=B").then().statusCode(204);
             server.stop(0);
         }

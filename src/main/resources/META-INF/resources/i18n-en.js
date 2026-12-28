@@ -1157,4 +1157,8 @@ window.GANGI_EN = [
 ["トークンを取得できません", "Cannot obtain a token"],
 ["前回の条件を入れました。削除されたシナリオや監視対象は外れています。", "Filled in the previous settings. Deleted scenarios and monitored targets are left out."],
 ["前回の条件を入れました。", "Filled in the previous settings."],
+["データメッシュの項目は表示していません（「設定」で切り替えます）。合否は、実行したときの結果のままです。", "Data mesh items are hidden (switch them in Settings). The verdict is as it was when the test ran."],
+["データメッシュの機能", "Data mesh features"],
+["データメッシュの機能を使う", "Use data mesh features"],
+["外すと、データプロダクトの評価、データ到達の確認、コンシューマーラグ、他ドメインへの影響、カタログへの反映を表示せず、テストでも確認しません。登録した内容は残ります。", "When off, data product evaluation, data arrival checks, consumer lag, impact on other domains and catalog updates are hidden and not checked in tests. What you registered is kept."],
 ];

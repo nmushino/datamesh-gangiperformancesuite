@@ -59,7 +59,12 @@ public class RunService {
                 || c.cooldownSeconds() > 600 || c.soakSeconds() < 0 || c.soakSeconds() > 3600) {
             throw new IllegalArgumentException("刻みは1人以上、回数は1〜5回、回復は0〜600秒、持続は0〜3600秒です");
         }
-        var parts = parts(c);
+        boolean dataMesh = dataMesh();
+        if (!dataMesh) {
+            c = c.withoutDataMesh();
+        }
+        var config = c;
+        var parts = parts(c, dataMesh);
         var targets = c.targetIds().stream().map(id -> store.get("targets", id, Monitoring.Target.class)).toList();
         if (c.watchIds().size() > 5 || c.baselineSeconds() < 5 || c.baselineSeconds() > 600) {
             throw new IllegalArgumentException("影響を見るシナリオは5本まで、基準を測る時間は5〜600秒です");
@@ -134,14 +139,21 @@ public class RunService {
     }
 
     /** 実行するシナリオと割合。どのシナリオの対象も、登録したドメインに限る。 */
-    private List<LoadRun.Part> parts(Model.RunConfig c) {
+    boolean dataMesh() {
+        return store.list("features", Model.Features.class).stream().findFirst().map(Model.Features::dataMesh)
+                .orElse(true);
+    }
+
+    private List<LoadRun.Part> parts(Model.RunConfig c, boolean dataMesh) {
         var mix = c.mix().isEmpty() ? List.of(new Model.Mix(c.scenarioId(), 100)) : c.mix();
         if (mix.size() > 10 || mix.stream().map(Model.Mix::scenarioId).distinct().count() != mix.size()
                 || mix.stream().anyMatch(m -> m.weight() < 1 || m.weight() > 100)) {
             throw new IllegalArgumentException("シナリオは重複なしで10本まで、割合は1〜100で指定してください");
         }
         return mix.stream().map(m -> {
-            var scenario = store.get("scenarios", m.scenarioId(), Model.Scenario.class);
+            var saved = store.get("scenarios", m.scenarioId(), Model.Scenario.class);
+            var scenario = dataMesh ? saved : new Model.Scenario(saved.id(), saved.name(), saved.baseUrl(),
+                    saved.steps().stream().map(Model.Step::withoutArrival).toList(), saved.csv(), saved.updatedAt());
             guard.checkArrivals(scenario.steps());
             return new LoadRun.Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight());
         }).toList();
