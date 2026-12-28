@@ -47,6 +47,12 @@ public class ClusterRegistry {
 
     /** 同じ名前は上書き。トークンが空なら、接続先が変わらない場合に限り前のものを使う。 */
     public void save(String name, String url, String token, String ca) {
+        var stored = prepare(name, url, token, ca);
+        store.put(KIND, stored.name(), stored);
+    }
+
+    /** 保存する内容を確かめて組み立てる。保存はしない。 */
+    Stored prepare(String name, String url, String token, String ca) {
         if (name == null || !name.matches("[A-Za-z0-9\\-]{1,30}")) {
             throw new IllegalArgumentException("クラスタ名は英数字と - で30文字までです");
         }
@@ -69,7 +75,7 @@ public class ClusterRegistry {
         if (!pem.isEmpty()) {
             checkPem(pem);
         }
-        store.put(KIND, name, new Stored(name, checkedUrl, secret, pem));
+        return new Stored(name, checkedUrl, secret, pem);
     }
 
     public void delete(String name) {

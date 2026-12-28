@@ -800,6 +800,12 @@ async function settings() {
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
       <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
+  <section><h2>一括設定</h2>
+    <p class="muted">ドメイン、クラスタ、監視Pod、Trino、ディスク監視、データプロダクトを、1つの JSON から登録します。同じ名前は上書きします。JSON は <code>script/collect-setup.py</code> でクラスタから作れます。</p>
+    <div class="grid"><div><label for="sfile">JSON ファイルを選ぶ</label><input id="sfile" type="file" accept=".json,application/json"></div>
+      <div><label for="spaste">または、ここに貼り付ける（画面には表示しません）</label><input id="spaste" type="password" autocomplete="off"></div></div>
+    <div class="actions"><button type="button" id="splan">内容を確認</button><span id="sfound" class="muted" role="status"></span></div>
+    <div id="sitems"></div></section>
   <section><h2>初期化</h2>
     <p class="muted">次の登録と結果をすべて消します。元に戻せません。残したいシナリオは、先に「シナリオ作成」で書き出してください。</p>
     ${table(['消すもの', '件数'], [['ドメイン', hosts.filter(h => !h.fixed).length], ['シナリオ', scenarioList.length], ['監視Pod', targets.length],
@@ -807,6 +813,25 @@ async function settings() {
     <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
     <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
     <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
+  $('splan').onclick = guard(async () => {
+    const chosen = $('sfile').files[0];
+    const text = $('spaste').value.trim() || (chosen ? await chosen.text() : '');
+    if (!text) throw new Error('JSON のファイルを選ぶか、貼り付けてください');
+    let file;
+    try { file = JSON.parse(text); } catch { throw new Error('JSON として読めません'); }
+    const plan = await api('/setup', {method: 'POST', body: {apply: false, file}});
+    $('spaste').value = '';
+    $('sfile').value = '';
+    $('sfound').textContent = plan.skippedProducts ? `Trino の表でないデータプロダクト ${plan.skippedProducts}件は対象外です。` : '';
+    $('sitems').innerHTML = table(['種類', '名前', '登録'], plan.items.map(i => [i.kind, esc(i.name), i.update ? '上書き' : '新規']))
+      + `<label class="check"><input type="checkbox" id="sok">対象は自分が管理している、または許可を得た環境です</label>
+      <div class="actions"><button type="button" class="primary" id="sapply">登録する</button></div>`;
+    $('sapply').onclick = guard(async () => {
+      await api('/setup', {method: 'POST', body: {apply: true, consent: $('sok').checked, file}});
+      await settings();
+      $('sfound').textContent = `${plan.items.length}件を登録しました。`;
+    });
+  });
   $('resetOk').onchange = () => { $('reset').disabled = !$('resetOk').checked; };
   $('reset').onclick = guard(async () => {
     if (!confirm('ドメイン、シナリオ、監視Pod、ディスク監視、データプロダクト、レポート、定期実行をすべて消します。元に戻せません。よろしいですか？')) return;

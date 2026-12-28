@@ -304,6 +304,22 @@ oc apply -f deploy/external-monitor.yaml
 人数方式のため、対象が遅くなると送る件数も減ります。応答時間が悪化した領域の数値は、実際より良く出ることがあります。
 ブラウザの JavaScript 実行や描画の時間は測りません。
 
+## 一括設定
+
+クラスタが多いときは、情報をスクリプトで集めて、「設定」→「一括設定」でまとめて登録できます。
+
+```bash
+script/collect-setup.py examples/droneshop-setup.json --setup-account --copy
+```
+
+- 入力は、クラスタの名前と kubeconfig の場所を書いた JSON です（例: `examples/droneshop-setup.json`）。
+- Route のホストをドメインに、Deployment と StatefulSet を監視Podにします。`targets` を書いたクラスタは、その分だけです。
+  役割は `role`（app / db / load / other）、Quarkus の指標は `metricsPort` で指定します。`exclude` で除けます。
+- Gangi が動いているクラスタには `"local": true` を付けます（接続情報は登録しません）。
+- `--setup-account` は監視用アカウントを作ります（`yes` の入力を求めます）。
+- トークンを含む JSON は、クリップボードにだけ入れます。画面の「ここに貼り付ける」に貼り付けます。
+- クラスタを作り直したら、同じコマンドを実行して読み込み直します。同じ名前は上書きします。
+
 ## データプロダクトの評価（Trino）
 
 「監視Pod」で Trino の接続先を保存し、定義ファイル（例: `examples/droneshop-dataproducts.json`）からデータプロダクトを登録します。

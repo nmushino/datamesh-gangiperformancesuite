@@ -87,6 +87,11 @@ public class TargetGuard {
     }
 
     public URI checkBase(String baseUrl) {
+        return checkBase(baseUrl, List.of());
+    }
+
+    /** extra は、これから登録するドメイン。 */
+    URI checkBase(String baseUrl, List<String> extra) {
         URI uri;
         try {
             uri = URI.create(baseUrl == null ? "" : baseUrl.strip());
@@ -99,7 +104,7 @@ public class TargetGuard {
             throw new IllegalArgumentException("対象URLは http(s)://ホスト の形で指定してください");
         }
         var host = uri.getHost().toLowerCase(Locale.ROOT);
-        boolean ok = allowed().stream()
+        boolean ok = java.util.stream.Stream.concat(allowed().stream(), extra.stream())
                 .anyMatch(a -> a.startsWith("*.") ? host.endsWith(a.substring(1)) : host.equals(a));
         if (!ok) {
             throw new IllegalArgumentException(

@@ -647,13 +647,17 @@ public class ApiResource {
     }
 
     private void checkDisk(Model.Disk d) {
+        checkDiskFields(d);
+        guard.checkBase(d.url().strip());
+    }
+
+    static void checkDiskFields(Model.Disk d) {
         if (d.name() == null || d.name().isBlank() || d.url() == null || d.namespace() == null
                 || !d.namespace().strip().matches("[a-z0-9]([a-z0-9-]*[a-z0-9])?")
                 || !d.claim().matches("[A-Za-z0-9._-]*")) {
             throw new IllegalArgumentException("名前、URL、プロジェクト名（英小文字・数字・-）、PVC名（英数字・. _ -）を確認してください");
         }
         RunService.requireSecretName(d.authorization());
-        guard.checkBase(d.url().strip());
     }
 
     @GET
@@ -704,6 +708,16 @@ public class ApiResource {
     @POST
     @Path("/products/import")
     public ImportedProducts importProducts(JsonNode file) {
+        var parsed = parseProducts(file);
+        parsed.products().forEach(p -> store.put("products", p.id(), p));
+        return new ImportedProducts(parsed.products().size(), parsed.skipped());
+    }
+
+    record ParsedProducts(List<Model.Product> products, int skipped) {
+    }
+
+    /** すべて確かめて返す。保存はしない。 */
+    static ParsedProducts parseProducts(JsonNode file) {
         var products = new ArrayList<Model.Product>();
         int skipped = 0;
         for (var p : file.path("products")) {
@@ -724,9 +738,7 @@ public class ApiResource {
         if (products.isEmpty()) {
             throw new IllegalArgumentException("Trino の表を指定したデータプロダクトがありません");
         }
-        // すべて確かめてから保存する
-        products.forEach(p -> store.put("products", p.id(), p));
-        return new ImportedProducts(products.size(), skipped);
+        return new ParsedProducts(products, skipped);
     }
 
     private static List<String> strings(JsonNode array) {

@@ -1,0 +1,10 @@
+{
+  "namespace": "quarkusdroneshop-demo",
+  "clusters": [
+    {"name": "A", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-A"},
+    {"name": "B", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-B"},
+    {"name": "C", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-C"}
+  ],
+  "trino": {"cluster": "C", "route": "dataproducts-trino", "authorization": "Bearer ${secret.trino}"},
+  "products": "droneshop-dataproducts.json"
+}
