@@ -1,4 +1,8 @@
-# Gangi Performance Suite
+<p align="center">
+  <img src="docs/gangi-logo.svg" alt="Gangi Performance Suite のロゴ（飛んでいる雁）" width="320">
+</p>
+
+<h1 align="center">Gangi Performance Suite</h1>
 
 仮想ユーザーを段階的（ランダムな幅）に増やし、どこまで耐えられるかをレポートする Quarkus 製の負荷テストツール。
 自分が管理している、または許可を得た環境にだけ使ってください。
