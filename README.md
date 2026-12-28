@@ -81,6 +81,134 @@ Micrometer の指標（ヒープ、GC、スレッド、HTTP）、ディスクの
 
 取り出す値は regex、json（`data.items.0.id` か `$.data.items[0].id`）、header で指定します。XPath は使えません。
 
+## 構築方法
+
+同じアプリを、手元の Podman と OpenShift のどちらでも動かせます。
+
+| | Podman | OpenShift |
+|---|---|---|
+| 向いている使い方 | シナリオ作り、小さな確認、手元だけの対象 | 本番に近い負荷試験、チームでの利用 |
+| ログイン | なし（手元からだけ開ける）。`GANGI_PASSWORD` で Basic 認証 | Keycloak |
+| 画面の URL | http://localhost:8089 | Route のホスト |
+| データの保存先 | ボリューム `gangi-data` | PVC `gangi-data`（1Gi） |
+| Pod の監視 | 「設定」でクラスタを登録 | 同じクラスタは権限を付けるだけ。別クラスタは「設定」で登録 |
+
+### Podman で構築する
+
+必要なものは Podman だけです。macOS では、先に `podman machine start` を実行してください。
+リポジトリを取得した場所で、次を実行します。
+
+```bash
+deploy/podman.sh up
+```
+
+本体、記録用ブラウザ、練習用のダミー店の3つをビルドして、1 つの Pod で起動します。
+画面は http://localhost:8089 、ダミー店は http://localhost:8088 です。初回はイメージの取得とビルドに時間がかかります。
+更新するときも同じコマンドです。止めるときは次を実行します。データは残ります。
+
+```bash
+deploy/podman.sh down
+```
+
+| 環境変数 | 内容 |
+|---|---|
+| `GANGI_ALLOWED_HOSTS` | 負荷をかけてよいホスト（カンマ区切り）。指定した分は固定で、画面から削除できません。ほかは「ドメイン登録」画面で登録します |
+| `GANGI_PASSWORD` | 設定すると Basic 認証（ユーザー名 `gangi`） |
+| `GANGI_PORT`・`GANGI_DUMMY_PORT` | 手元のポート（既定 8089・8088） |
+| `GANGI_SECRET_<名前>` | シナリオや接続先の `${secret.名前}` で読む秘密の値 |
+
+### OpenShift で構築する
+
+`oc` でログインし、ログインに使う Keycloak を用意してください。負荷をかける対象とは、別のクラスタか別のノードに置くのがおすすめです。
+
+**1. プロジェクトを作る**
+
+```bash
+oc new-project gangi
+```
+
+**2. Keycloak のクライアントと Secret を作る**
+
+Keycloak にクライアント `gangi`（confidential、リダイレクト先 `https://<Route のホスト>/*`）を作り、接続情報を
+Secret `gangi-oidc` に入れます。Secret が無いと起動しません。`GANGI_OIDC_ROLE` を足すと、そのレルムロールを持つ人だけが使えます。
+別のクライアント名にする場合は `GANGI_OIDC_CLIENT_ID` を足します。
+
+```bash
+oc create secret generic gangi-oidc --from-literal=GANGI_OIDC_ISSUER=https://<Keycloak>/realms/<レルム> --from-literal=GANGI_OIDC_CLIENT_SECRET='<クライアントの秘密の値>'
+```
+
+シナリオや接続先で `${secret.名前}` を使う場合は、Secret `gangi-scenario` に `GANGI_SECRET_<名前>` の形で入れます（任意）。
+
+**3. 定義を適用する**
+
+[`deploy/openshift.yaml`](deploy/openshift.yaml) の ConfigMap `gangi` の `GANGI_ALLOWED_HOSTS` を、対象の環境に書き換えてから適用します。
+
+```bash
+oc apply -f deploy/openshift.yaml
+```
+
+**4. イメージをビルドする**
+
+本体は、Dockerfile をルートに置いた一時コピーからビルドします。記録用ブラウザもビルドします。
+
+```bash
+d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
+```
+
+```bash
+oc start-build gangi-recorder --from-dir=recorder --follow
+```
+
+ビルドが終わると Deployment が自動で入れ替わります。画面の URL は次で確認します。
+
+```bash
+oc get route gangi -o jsonpath='{.spec.host}'
+```
+
+quarkusdroneshop-ansible を使う場合は、`gangi` ステージがこの設定を自動で行います。
+
+### Pod 監視の権限
+
+監視される側のプロジェクトごとに、読み取り権限を与えます。gangi 自身を監視する場合は `gangi` にも適用します。
+
+```bash
+oc apply -n <監視するプロジェクト> -f deploy/monitor-rbac.yaml
+```
+
+「監視Pod」の画面で Deployment、StatefulSet、ラベルのいずれかで登録し、テスト設定で選びます。
+値は `metrics.k8s.io`（`oc adm top pods` と同じもの）から10秒おきに読みます。クラスタ側の更新は数十秒おきです。
+CPU やメモリの上限が無い Pod は、割合を出せないため使用量を表示し、原因の判定には使いません。
+
+別クラスタを監視するときは、そのクラスタに読み取り専用のアカウントを作り、画面の「設定」で接続情報を登録します。
+
+```bash
+oc apply -f deploy/external-monitor.yaml
+```
+
+トークンなどの取り出し方は「設定」の画面に表示します。登録した内容はデータ用ボリュームに、持ち主だけが読めるファイルとして
+保存します（暗号化はしません）。トークンは画面に返しません。期限が切れたら、同じ名前で入れ直してください。
+
+手元で動かすときは、`oc proxy` を使い `GANGI_KUBE_URL=http://127.0.0.1:8001` を指定します。
+`oc proxy` はログイン中の権限をそのまま手元に公開するので、使い終わったら止めてください。
+
+画面は Keycloak のユーザーでログインします（手元の Podman では、ログインはありません）。
+
+### 開発用に直接動かす
+
+Java 21 と Maven がある環境では、コンテナを使わずに起動できます。画面操作の記録には、記録用ブラウザのコンテナが必要です。
+
+```bash
+mvn quarkus:dev
+```
+
+http://localhost:8089 を開き、「例を追加」するか HAR を取り込みます。自分の端末で HAR を作る場合は、次のとおりです。
+
+```bash
+npx playwright codegen --save-har=order.har http://localhost:8080
+```
+
+送信できるホストは、`GANGI_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
+
 ## Quarkus の指標
 
 「監視Pod」で指標のポート（通常は 8080）を入れると、CPU とメモリに加えて、各 Pod の `/q/metrics` から
@@ -123,18 +251,6 @@ Micrometer の指標（ヒープ、GC、スレッド、HTTP）、ディスクの
 
 「ドメイン登録」→「シナリオ作成」（ドメインを選んで作る）→「テスト実行」。登録していないドメインのシナリオは保存できません。
 `deploy/podman.sh up` の既定では、固定のドメインはありません。ダミー店を使うときも `localhost` を登録してください。
-
-## Podman で動かす
-
-本体と記録用ブラウザを、1 つの Pod で起動します。
-
-```bash
-deploy/podman.sh up
-```
-
-画面は http://localhost:8089 です（手元からだけ開けます）。止めるときは `deploy/podman.sh down`。データは残ります。
-負荷をかけてよいホストは「ドメイン登録」画面で登録・削除します。`GANGI_ALLOWED_HOSTS` で指定した分は固定で、画面からは削除できません。
-Pod 監視は「設定」画面でクラスタを登録して使います。
 
 ## プレビュー
 
@@ -267,20 +383,6 @@ OpenShift では `gangi-recorder` も同じようにビルドします。
 oc start-build gangi-recorder --from-dir=recorder --follow
 ```
 
-## 手元で動かす
-
-```bash
-mvn quarkus:dev
-```
-
-http://localhost:8089 を開き、「例を追加」するか HAR を取り込みます。
-
-```bash
-npx playwright codegen --save-har=order.har http://localhost:8080
-```
-
-送信できるホストは、`GANGI_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
-
 ## 限界を探す
 
 テスト設定で「限界を探す」を選ぶと、次の順で測ります。
@@ -295,56 +397,6 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 - **同じ人数で流す時間は30秒以上**（できれば60秒以上）にしてください。短いと件数が少なく、回ごとの結果がばらつきます。
 - 値は、そのシナリオ、データ量、Pod構成での値です。Pod が自動で増える対象は、Pod数を固定するかどうかを先に決めてください。
 - 探している間は、人数を手で変えられません。停止はできます。
-
-## OpenShift
-
-```bash
-oc new-project gangi
-```
-
-OpenShift では Keycloak でログインします。Keycloak にクライアント（confidential、リダイレクト先 `https://<Route のホスト>/*`）を作り、
-接続情報を Secret `gangi-oidc` に入れます。`GANGI_OIDC_ROLE` を足すと、そのレルムロールを持つ人だけが使えます。
-Secret が無いと起動しません。quarkusdroneshop-ansible の `gangi` ステージは、この設定を自動で行います。
-
-```bash
-oc create secret generic gangi-oidc --from-literal=GANGI_OIDC_ISSUER=https://<Keycloak>/realms/<レルム> --from-literal=GANGI_OIDC_CLIENT_SECRET='<クライアントの秘密の値>'
-```
-
-```bash
-oc apply -f deploy/openshift.yaml
-```
-
-ビルドは Dockerfile をルートに置いた一時コピーから流します。
-
-```bash
-d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
-```
-
-### Pod 監視の権限
-
-監視される側のプロジェクトごとに、読み取り権限を与えます。gangi 自身を監視する場合は `gangi` にも適用します。
-
-```bash
-oc apply -n <監視するプロジェクト> -f deploy/monitor-rbac.yaml
-```
-
-「監視Pod」の画面で Deployment、StatefulSet、ラベルのいずれかで登録し、テスト設定で選びます。
-値は `metrics.k8s.io`（`oc adm top pods` と同じもの）から10秒おきに読みます。クラスタ側の更新は数十秒おきです。
-CPU やメモリの上限が無い Pod は、割合を出せないため使用量を表示し、原因の判定には使いません。
-
-別クラスタを監視するときは、そのクラスタに読み取り専用のアカウントを作り、画面の「設定」で接続情報を登録します。
-
-```bash
-oc apply -f deploy/external-monitor.yaml
-```
-
-トークンなどの取り出し方は「設定」の画面に表示します。登録した内容はデータ用ボリュームに、持ち主だけが読めるファイルとして
-保存します（暗号化はしません）。トークンは画面に返しません。期限が切れたら、同じ名前で入れ直してください。
-
-手元で動かすときは、`oc proxy` を使い `GANGI_KUBE_URL=http://127.0.0.1:8001` を指定します。
-`oc proxy` はログイン中の権限をそのまま手元に公開するので、使い終わったら止めてください。
-
-画面は Keycloak のユーザーでログインします（手元の Podman では、ログインはありません）。
 
 ## できること
 
