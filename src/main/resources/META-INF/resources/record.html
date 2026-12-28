@@ -9,7 +9,10 @@
     html,body{height:100%}body{display:flex;flex-direction:column;margin:0}
     .recbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:#16212c;color:#fff}
     .recbar input{width:260px;margin:0}.recbar button{margin:0}#state{flex:1;min-width:200px}
-    #screen{flex:1;min-height:0;background:#444}
+    #screen{background:#444}
+    /* 仮想画面 (1280x800) より大きくは広げない。高解像度の画面では、画素をそのまま拡大する */
+    #screen{flex:1;min-height:0;width:100%;max-width:1280px;max-height:800px;margin:0 auto}
+    @media (min-resolution:2dppx) and (min-width:1280px) and (min-height:860px){#screen canvas{image-rendering:pixelated}}
     .fallback summary{cursor:pointer;font-size:13px}.fallback[open]{display:flex;gap:8px;align-items:center}
     /* キー入力を受け取る欄。かな漢字変換の間だけ、押した場所に見せる */
     #ime{position:fixed;left:0;top:0;width:1px;height:1.6em;min-height:0;margin:0;padding:0;border:0;opacity:0;resize:none;overflow:hidden;white-space:nowrap;pointer-events:none;z-index:10}

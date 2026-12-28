@@ -21,6 +21,8 @@ async function watch() {
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   const rfb = new RFB($('screen'), url.href);
   rfb.scaleViewport = true;
+  // 文字がにじまないように、画質を最高にする (通信は手元か同じ Pod なので軽い)
+  rfb.qualityLevel = 9;
   rfb.viewOnly = true;
 }
 

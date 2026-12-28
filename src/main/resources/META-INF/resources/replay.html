@@ -11,6 +11,9 @@
     .recbar button{margin:0}#state{flex:1;min-width:200px}
     #progress{display:flex;flex-wrap:wrap;gap:6px 18px;padding:6px 12px;font-size:14px}
     #screen{flex:1;min-height:0;background:#444}
+    /* 仮想画面 (1280x800) より大きくは広げない。高解像度の画面では、画素をそのまま拡大する */
+    #screen{flex:1;min-height:0;width:100%;max-width:1280px;max-height:800px;margin:0 auto}
+    @media (min-resolution:2dppx) and (min-width:1280px) and (min-height:860px){#screen canvas{image-rendering:pixelated}}
   </style>
 </head>
 <body>
