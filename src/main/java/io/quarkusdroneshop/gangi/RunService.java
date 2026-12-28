@@ -122,6 +122,16 @@ public class RunService {
         }).toList();
     }
 
+    /** テストが動いていないときだけ実行する。実行中は、新しいテストを始めさせない。 */
+    synchronized void whileIdle(Runnable action) {
+        if (run != null && run.active()) {
+            throw new IllegalStateException("テストの実行中は初期化できません。終わるか、停止してから行ってください");
+        }
+        action.run();
+        // 消したレポートが「実行中」の画面に残らないようにする
+        run = null;
+    }
+
     public synchronized LoadRun current() {
         return run;
     }

@@ -74,6 +74,19 @@ public class ApiResource {
         return Map.of("allowedHosts", guard.allowed());
     }
 
+    public record ResetRequest(boolean confirm) {
+    }
+
+    /** 設定以外の登録と結果をすべて消す。元に戻せない。 */
+    @POST
+    @Path("/reset")
+    public void reset(ResetRequest request) {
+        if (request == null || !request.confirm()) {
+            throw new IllegalArgumentException("元に戻せないことを確認してから、初期化してください");
+        }
+        schedules.reset();
+    }
+
     public record HostRequest(String host, String note, boolean consent) {
     }
 

@@ -740,7 +740,8 @@ async function schedules(reportId) {
 
 /* ---- 設定 ---- */
 async function settings() {
-  const [list, ai] = await Promise.all([api('/clusters/registered'), api('/ai')]);
+  const [list, ai, ...saved] = await Promise.all(['/clusters/registered', '/ai', '/hosts', '/scenarios', '/targets', '/disks', '/reports', '/schedules'].map(p => api(p)));
+  const [hosts, scenarioList, targets, disks, reportList, scheduleList] = saved;
   view.innerHTML = `<div><h1>設定</h1><div class="muted">Pod を監視するクラスタを登録します。対象のドメインは<a href="#domains">ドメイン登録</a>で登録します。</div></div>
   <div><h2 style="margin:0 0 4px">監視するクラスタ</h2><div class="muted">このアプリが動くクラスタは登録不要です。</div></div>
   <div class="cols"><section><h2>クラスタを登録する</h2>
@@ -766,7 +767,22 @@ async function settings() {
     <div class="grid"><div><label for="aiUrl">URL（/v1 まで）</label><input id="aiUrl" value="${esc(ai.url)}" placeholder="https://qwen4.example.com/v1"></div>
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
       <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
-    <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>`;
+    <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
+  <section><h2>初期化</h2>
+    <p class="muted">次の登録と結果をすべて消します。元に戻せません。残したいシナリオは、先に「シナリオ作成」で書き出してください。</p>
+    ${table(['消すもの', '件数'], [['ドメイン', hosts.filter(h => !h.fixed).length], ['シナリオ', scenarioList.length], ['監視Pod', targets.length],
+      ['ディスク監視', disks.length], ['レポート', reportList.length], ['定期実行', scheduleList.length]])}
+    <p class="muted">監視するクラスタと AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
+    <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
+    <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
+  $('resetOk').onchange = () => { $('reset').disabled = !$('resetOk').checked; };
+  $('reset').onclick = guard(async () => {
+    if (!confirm('ドメイン、シナリオ、監視Pod、ディスク監視、レポート、定期実行をすべて消します。元に戻せません。よろしいですか？')) return;
+    await api('/reset', {method: 'POST', body: {confirm: true}});
+    bellForget();
+    await settings();
+    $('resetDone').textContent = '初期化しました。';
+  });
   const aiForm = () => ({url: $('aiUrl').value.trim(), model: $('aiModel').value.trim(), authorization: $('aiAuth').value.trim()});
   $('aiCheck').onclick = guard(async () => {
     $('aiFound').textContent = '確認中…';

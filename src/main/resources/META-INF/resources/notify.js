@@ -50,6 +50,13 @@ async function bellCheck() {
   bellDraw(state);
 }
 
+/* 初期化の後に、消したレポートへの通知を残さない */
+function bellForget() {
+  const state = {items: [], runs: [], reports: [], schedules: {}};
+  bellSave(state);
+  bellDraw(state);
+}
+
 function bellStart() {
   const open = show => {
     $('bellPanel').hidden = !show;

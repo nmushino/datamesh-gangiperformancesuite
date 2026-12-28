@@ -73,6 +73,21 @@ public class Store {
         }
     }
 
+    /** その種類の保存ファイルをすべて消す。 */
+    public synchronized void clear(String kind) {
+        var folder = Path.of(dir, kind);
+        if (!Files.isDirectory(folder)) {
+            return;
+        }
+        try (var files = Files.list(folder)) {
+            for (var file : files.toList()) {
+                Files.delete(file);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private Path file(String kind, String id) {
         if (!id.matches("[A-Za-z0-9\\-]{1,64}")) {
             throw new NotFoundException();
