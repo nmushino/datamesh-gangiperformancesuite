@@ -47,7 +47,8 @@ really performed. Reports created by a schedule are marked in the list and in th
 
 If you tick "Also measure screen display time" on the test screen, the recording browser (headless) repeatedly performs the
 scenario as one user while load is applied, and measures the following for each step that opens a page (needs the recorder
-container). The report shows medians per step and per user count.
+container). On the report's "By request" tab, the median and p90 / p95 (whichever is judged) of "Displayed" sit next to the
+response times. "Screen display time details" below shows medians of these items per step and per user count.
 
 | Item | Meaning |
 |---|---|

@@ -272,8 +272,8 @@ public final class Model {
     }
 
     /** 画面の表示にかかった時間（ミリ秒）。値は中央値。合否には使わない。 */
-    public record RenderStep(String name, long samples, double responseMs, Double fcpMs, double displayMs,
-            double p95DisplayMs, double scriptMs, double layoutMs) {
+    public record RenderStep(Integer step, String name, long samples, double responseMs, Double fcpMs, double displayMs,
+            Double p90DisplayMs, double p95DisplayMs, double scriptMs, double layoutMs) {
     }
 
     /** 測り始めたときの人数ごとの表示時間。 */

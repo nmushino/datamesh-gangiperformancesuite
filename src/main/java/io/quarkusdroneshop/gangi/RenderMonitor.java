@@ -119,8 +119,9 @@ class RenderMonitor {
         for (var e : byStep.entrySet()) {
             var list = e.getValue();
             var fcp = list.stream().filter(s -> s.fcpMs() != null).toList();
-            steps.add(new Model.RenderStep(names.get(e.getKey()), list.size(), median(list, Sample::responseMs),
+            steps.add(new Model.RenderStep(e.getKey(), names.get(e.getKey()), list.size(), median(list, Sample::responseMs),
                     fcp.isEmpty() ? null : median(fcp, Sample::fcpMs), median(list, Sample::displayMs),
+                    percentile(list, Sample::displayMs, 0.9),
                     percentile(list, Sample::displayMs, 0.95), median(list, Sample::scriptMs),
                     median(list, Sample::layoutMs)));
         }

@@ -34,7 +34,8 @@ Then look at the graphs to see how response time and throughput changed as users
 
 When throughput stops growing although users increase, that is the processing limit.
 
-Tests run with "Also measure screen display time" show "Screen display time (reference)".
+For tests run with "Also measure screen display time", the "By request" tab shows the display median and p90 / p95 next to
+the response times, with details below.
 
 ![Screen display time](images/en/report-render.png)
 
@@ -45,14 +46,14 @@ Tests run with "Also measure screen display time" show "Screen display time (ref
 | Summary | Verdict, graphs, monitoring, conditions |
 | By request | Count and response time per step. Find the slow step |
 | By load level | Results per user count |
-| Pods / cause | Likely cause of the limit and Pod values |
+| Assessment | Likely cause of the limit and Pod values |
 | Errors | Error messages and counts |
 
 ![By request](images/en/report-requests.png)
 
 ![By load level](images/en/report-levels.png)
 
-![Pods and cause](images/en/report-cause.png)
+![Assessment](images/en/report-cause.png)
 
 ## Actions on a report
 

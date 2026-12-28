@@ -513,11 +513,19 @@ function reportHtml(r, actions = '', base = null) {
   const total = clock(r.durationSeconds);
   const cell = (ms, goal) => ms == null ? '—' : `<span class="${ms <= (goal || c.goalP95Seconds) * 1000 ? 'good' : 'bad'}">${sec(ms)}</span>`;
   const growth = memoryGrowth(r);
-  const statRow = s => [esc(s.name), num(s.requests), sec(s.avgMs), sec(s.minMs), sec(s.p50Ms), pn === 90 ? cell(s.p90Ms, s.goalSeconds) : sec(s.p90Ms), pn === 95 ? cell(s.p95Ms, s.goalSeconds) : sec(s.p95Ms), s.goalSeconds ? s.goalSeconds : c.goalP95Seconds, sec(s.p99Ms), sec(s.maxMs),
+  // 画面の表示時間は、測ったテストだけ、応答時間の中央値と p9X の隣に並べる
+  const shown = (s, i) => r.render?.steps.find(x => x.step == null ? x.name === s.name : x.step === i);
+  const displayHead = r.render ? ['表示 中央値', `表示 p${pn}`] : [];
+  const displayCells = (s, i) => {
+    if (!r.render) return [];
+    const d = shown(s, i);
+    return [sec(d?.displayMs), sec(d?.[`p${pn}DisplayMs`])];
+  };
+  const statRow = (s, i) => [esc(s.name), num(s.requests), sec(s.avgMs), sec(s.minMs), sec(s.p50Ms), pn === 90 ? cell(s.p90Ms, s.goalSeconds) : sec(s.p90Ms), pn === 95 ? cell(s.p95Ms, s.goalSeconds) : sec(s.p95Ms), ...displayCells(s, i), s.goalSeconds ? s.goalSeconds : c.goalP95Seconds, sec(s.p99Ms), sec(s.maxMs),
     `<span class="${s.errorPercent < c.maxErrorPercent ? '' : 'bad'}">${s.errorPercent}%</span>`, num(s.rps)];
   const points = r.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100}));
   const statuses = Object.entries(r.statuses || {}).sort();
-  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(r.monitors.length ? [['pods', 'Pod・原因']] : []), ['errors', 'エラー']];
+  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(r.monitors.length ? [['pods', '評価判定']] : []), ['errors', 'エラー']];
   const pane = (id, html) => `<div class="pane" data-pane="${id}" ${id === 'summary' ? '' : 'hidden'}>${html}</div>`;
   // 応答時間の超過は、エラー率とは別に数える
   const slow = Math.min(...r.stages.filter(s => s[pk] > c.goalP95Seconds * 1000).map(s => s.users), Infinity);
@@ -558,7 +566,6 @@ function reportHtml(r, actions = '', base = null) {
       ${scenarioResults(r)}
       ${monitorResults(r)}
       ${trendResults(r)}
-      ${renderResults(r)}
       ${productResults(r)}
       <section><h2>実行の条件</h2>${table(['項目', '内容'], [
         ['開始', esc(new Date(r.startedAt).toLocaleString('ja-JP'))], ['所要時間', total], ['終了理由', esc(r.stopReason)],
@@ -568,9 +575,10 @@ function reportHtml(r, actions = '', base = null) {
         ['合格の基準', `p${pn} が ${r.steps.some(s => s.goalSeconds) ? 'ステップごとの目標（「リクエスト別」に表示）' : c.goalP95Seconds + '秒'}以下、エラー率が ${c.maxErrorPercent}% 未満`]])}</section>`)}
     ${base ? pane('compare', compareHtml(r, base, rows, ['比較対象', 'このレポート'])) : ''}
     ${pane('requests', `<section><h2>リクエスト別の統計（秒）</h2>
-        ${t ? table(['リクエスト', '件数', '平均', '最小', '中央値', 'p90', 'p95', '目標', 'p99', '最大', 'エラー率', '件/秒'], [...r.steps.map(statRow), statRow(t)])
+        ${t ? table(['リクエスト', '件数', '平均', '最小', '中央値', 'p90', 'p95', ...displayHead, '目標', 'p99', '最大', 'エラー率', '件/秒'], [...r.steps.map(statRow), statRow(t, -1)])
           : table(['ステップ', 'リクエスト', '平均', 'p95', 'エラー率'], r.steps.map(s => [esc(s.name), s.requests, sec(s.avgMs), sec(s.p95Ms), s.errorPercent + '%']))}
-        <p class="muted">準備の時間も含む全体の値です。p${pn} の緑は目標内、赤は超過です。</p></section>`)}
+        <p class="muted">準備の時間も含む全体の値です。p${pn} の緑は目標内、赤は超過です。${r.render ? '「表示」はブラウザで画面の表示が完了するまでの参考値で、画面を開かないリクエストは「—」です。' : ''}</p></section>
+        ${renderResults(r)}`)}
     ${pane('stages', `<section><h2>負荷レベルごとの結果</h2>${table([...(r.limit ? ['区分'] : []), 'ユーザー', '秒', 'リクエスト', '件/秒', '平均', `p${pn}`, 'エラー率', '判定'], r.stages.map(s => [
         ...(r.limit ? [esc(s.phase)] : []), s.users + '人', Math.round(s.seconds), num(s.requests), s.rps, sec(s.avgMs) + '秒', sec(s[pk]) + '秒',
         s.errorPercent + '%', s.ok ? '<span class="good">目標内</span>' : `<span class="bad">▲ 超過</span>${s.over ? `<div class="muted">${esc(s.over)}</div>` : ''}`]))}</section>`)}
@@ -603,11 +611,11 @@ function renderResults(r) {
   if (!render) return '';
   const ms = v => v == null ? '—' : `${Math.round(v).toLocaleString()} ms`;
   const body = render.steps.length
-    ? table(['ステップ', '回数', '応答の受信', '最初の描画', '表示の完了', '表示の完了 p95', 'JavaScript の実行', '配置と描画の計算'], render.steps.map(s =>
-      [esc(s.name), s.samples, ms(s.responseMs), ms(s.fcpMs), `<strong>${ms(s.displayMs)}</strong>`, ms(s.p95DisplayMs), ms(s.scriptMs), ms(s.layoutMs)]))
+    ? table(['ステップ', '回数', '応答の受信', '最初の描画', '表示の完了', `表示の完了 p${percentileOf(r.config)}`, 'JavaScript の実行', '配置と描画の計算'], render.steps.map(s =>
+      [esc(s.name), s.samples, ms(s.responseMs), ms(s.fcpMs), `<strong>${ms(s.displayMs)}</strong>`, ms(s[`p${percentileOf(r.config)}DisplayMs`]), ms(s.scriptMs), ms(s.layoutMs)]))
       + table(['仮想ユーザー数', '回数', '表示の完了', 'JavaScript の実行'], render.levels.map(l => [l.users, l.samples, ms(l.displayMs), ms(l.scriptMs)]))
     : '<p class="muted">測定できた画面がありません。</p>';
-  return `<section><h2>画面の表示時間（参考）</h2>
+  return `<section><h2>画面の表示時間の内訳（参考）</h2>
     <p class="muted">負荷の間に、記録用ブラウザで1人分を ${render.runs} 回動かして測った中央値です（キャッシュの無い状態。失敗 ${render.failedRuns} 回）。合否には使いません。</p>
     ${render.error ? `<p class="ng">${esc(render.error)}</p>` : ''}${body}</section>`;
 }

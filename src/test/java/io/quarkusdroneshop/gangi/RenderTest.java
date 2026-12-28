@@ -26,7 +26,9 @@ class RenderTest {
         assertEquals("order: HTTP 500", result.error());
         assertEquals(1, result.steps().size());
         assertEquals(200, result.steps().get(0).displayMs());
+        assertEquals(300, result.steps().get(0).p90DisplayMs());
         assertEquals(300, result.steps().get(0).p95DisplayMs());
+        assertEquals(0, result.steps().get(0).step());
         assertTrue(result.steps().get(0).fcpMs() == null);
         assertEquals(2, result.levels().get(0).users());
     }
