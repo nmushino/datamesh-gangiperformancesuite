@@ -117,7 +117,7 @@ public class Schedules {
             String runId = s.lastRunId();
             String message;
             try {
-                runId = runs.start(s.config()).status().id();
+                runId = runs.start(s.config().startedBySchedule(true)).status().id();
                 message = "開始しました";
             } catch (RuntimeException e) {
                 message = "開始できませんでした: "

@@ -521,7 +521,7 @@ function reportHtml(r, actions = '', base = null) {
   const pane = (id, html) => `<div class="pane" data-pane="${id}" ${id === 'summary' ? '' : 'hidden'}>${html}</div>`;
   // 応答時間の超過は、エラー率とは別に数える
   const slow = Math.min(...r.stages.filter(s => s[pk] > c.goalP95Seconds * 1000).map(s => s.users), Infinity);
-  return `<div class="report-head"><div><h1>負荷レポート</h1><div>${esc(reportName(r))}　${esc(r.baseUrl)}</div></div>
+  return `<div class="report-head"><div><h1>負荷レポート ${c.scheduled ? '<span class="byTimer">定期実行</span>' : ''}</h1><div>${esc(reportName(r))}　${esc(r.baseUrl)}</div></div>
       <span class="verdict ${r.passed ? 'pass' : 'fail'}">${r.passed ? '✓ 合格' : '✕ 不合格'}　目標 ${c.targetUsers}人</span></div>
     ${actions ? `<div class="actions" style="margin:0">${actions}</div>` : ''}
     ${worse ? `<div class="alert">▼ 比較対象より悪化した項目が ${worse}件あります。「比較」を確認してください。</div>` : ''}

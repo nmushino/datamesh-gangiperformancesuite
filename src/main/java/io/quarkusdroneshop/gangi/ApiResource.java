@@ -393,7 +393,8 @@ public class ApiResource {
     @POST
     @Path("/run")
     public LoadRun.Status start(Model.RunConfig config) {
-        return runs.start(config).status();
+        // 画面からの実行は、定期実行の印を付けない
+        return runs.start(config.startedBySchedule(false)).status();
     }
 
     @GET
@@ -433,10 +434,10 @@ public class ApiResource {
     }
 
     public record ReportSummary(String id, String scenarioName, String startedAt, boolean passed,
-            int comfortableUsers, String title, String baseUrl) {
+            int comfortableUsers, String title, String baseUrl, boolean scheduled) {
         static ReportSummary of(Model.Report r) {
             return new ReportSummary(r.id(), r.scenarioName(), r.startedAt(), r.passed(), r.comfortableUsers(),
-                    r.title(), r.baseUrl());
+                    r.title(), r.baseUrl(), r.config().scheduled());
         }
     }
 

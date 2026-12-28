@@ -1334,7 +1334,7 @@ async function reports() {
     <div class="actions" style="margin:0 0 12px"><button type="button" id="cmp" disabled>選んだ2件を比較</button><button type="button" id="del" disabled>選んだレポートを削除</button></div>
     ${table(['選択', '開始日時', 'レポート名（空欄はシナリオ名）', '判定', '快適に使える上限'], list.map(r => [
       `<input type="checkbox" class="pickReport" value="${r.id}" aria-label="${esc(reportName(r))} を選ぶ">`,
-      `<a href="#report/${r.id}">${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}</a>`,
+      `<a href="#report/${r.id}">${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}</a>${r.scheduled ? ' <span class="byTimer">定期実行</span>' : ''}`,
       `<span class="rowName"><input type="text" maxlength="100" data-name="${r.id}" value="${esc(r.title || '')}" placeholder="${esc(r.scenarioName)}" aria-label="レポート名"><button type="button" data-save="${r.id}">登録</button></span>`,
       r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>', r.comfortableUsers + '人']))}` : '<p class="muted">まだありません。</p>'}</section>`;
   if (!list.length) return;

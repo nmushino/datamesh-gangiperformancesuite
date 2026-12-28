@@ -85,13 +85,19 @@ public final class Model {
     public record RunConfig(String scenarioId, int startUsers, int maxUsers, int minIncrement, int maxIncrement,
             int stepSeconds, long seed, double goalP95Seconds, double maxErrorPercent, int targetUsers,
             boolean autoStop, boolean consent, List<String> targetIds, String mode, Integer precision, Integer repeats,
-            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar) {
+            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar, Boolean scheduled) {
+        /** 定期実行かどうかを付け直した条件。画面からの実行は false にする。 */
+        RunConfig startedBySchedule(boolean value) {
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, watchIds, baselineSeconds, lag, diskIds, productIds, settleSeconds, orderIdVar, value);
+        }
+
         /** データメッシュ向けの確認を外した条件。 */
         RunConfig withoutDataMesh() {
-            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar);
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar, scheduled);
         }
 
         public RunConfig {
+            scheduled = scheduled != null && scheduled;
             productIds = productIds == null ? List.of() : productIds;
             settleSeconds = settleSeconds == null ? 60 : settleSeconds;
             orderIdVar = orderIdVar == null || orderIdVar.isBlank() ? "orderId" : orderIdVar.strip();

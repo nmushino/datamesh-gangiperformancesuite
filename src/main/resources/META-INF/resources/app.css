@@ -197,3 +197,5 @@ html[lang="en"] header{column-gap:12px}html[lang="en"] header nav a{padding-left
 .mark{display:inline-block;border-radius:999px;padding:2px 12px;font-weight:700;white-space:nowrap}
 .mark.worse{background:#c5362b;color:#fff}.mark.better{background:#2b8a4b;color:#fff}.mark.same{background:#eef1f4;color:#52606d}
 tr:has(.diff.worse)>td{background:#fdecea}tr:has(.diff.better)>td{background:#e8f5ec}
+/* 定期実行で作ったレポートの印 */
+.byTimer{display:inline-block;vertical-align:middle;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700;letter-spacing:0;white-space:nowrap;background:#e8defa;color:#4b2a86}
