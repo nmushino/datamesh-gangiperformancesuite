@@ -1174,4 +1174,5 @@ window.GANGI_EN = [
 ["CPU使用量", "CPU usage"],
 ["メモリ使用量", "Memory usage"],
 ["リソース：{}", "Resources: {}"],
+["入力欄には、次に送る値を入れて表示しています。", "The fields are filled with the values sent next."],
 ];

@@ -257,6 +257,36 @@ function framed(html, url) {
   return doctype + head + rest;
 }
 
+/* 受けた画面は入力前のものなので、あとのステップで送る値をフォームに入れて見せる。入れた値が無ければ null */
+function filled(html, url, later) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  let changed = false;
+  doc.querySelectorAll('form').forEach(form => {
+    const method = (form.getAttribute('method') || 'get').toUpperCase();
+    const action = new URL(form.getAttribute('action') || url, url);
+    // このフォームを送る、最初のステップ
+    const next = later.find(s => s.method === method && URL.canParse(s.url) && new URL(s.url).pathname === action.pathname);
+    if (!next) return;
+    const sent = method === 'GET' ? new URL(next.url).searchParams : new URLSearchParams(next.body || '');
+    [...form.elements].forEach(field => {
+      // 隠し項目と、まだ決まらない値 (${…}) はそのまま
+      const values = sent.getAll(field.name).filter(v => !v.includes('${'));
+      if (!field.name || !values.length || field.type === 'hidden' || field.type === 'password' || field.type === 'file') return;
+      if (field.tagName === 'SELECT') {
+        [...field.options].forEach(o => o.toggleAttribute('selected', values.includes(o.value)));
+      } else if (field.type === 'checkbox' || field.type === 'radio') {
+        field.toggleAttribute('checked', values.includes(field.value));
+      } else if (field.tagName === 'TEXTAREA') {
+        field.textContent = values[0];
+      } else {
+        field.setAttribute('value', values[0]);
+      }
+      changed = true;
+    });
+  });
+  return changed ? '<!doctype html>' + doc.documentElement.outerHTML : null;
+}
+
 /* 登録したシナリオを、CSV の行を選んで確かめる */
 async function preview(id) {
   const s = (await api('/scenarios')).find(x => x.id === id);
@@ -346,7 +376,11 @@ async function preview(id) {
           <pre>${esc(st.method)} ${esc(st.url)}</pre>${block('ヘッダー', headers(st.headers))}${block('送信内容', st.body)}${st.page ? `<div class="muted">画面</div><iframe class="page" sandbox="" data-page="${i}" title="${esc(st.name)} の画面"></iframe>
             <details><summary class="muted">応答のソース</summary><pre>${esc(st.response)}</pre></details>` : block('応答', st.response)}</details>`).join('')}
         ${r.sent && r.steps.length < s.steps.length ? '<p class="muted">失敗したステップより後は実行していません。</p>' : ''}</section>`;
-    view.querySelectorAll('[data-page]').forEach(f => { const st = r.steps[f.dataset.page]; f.srcdoc = framed(st.page, st.url); });
+    view.querySelectorAll('[data-page]').forEach(f => {
+      const i = Number(f.dataset.page), st = r.steps[i], shown = filled(st.page, st.url, r.steps.slice(i + 1));
+      f.srcdoc = framed(shown || st.page, st.url);
+      if (shown) f.insertAdjacentHTML('beforebegin', '<div class="muted">入力欄には、次に送る値を入れて表示しています。</div>');
+    });
     // 行を選ぶと描き直すので、開閉とスクロールの位置を引き継ぐ
     const details = view.querySelector('details.data'), list = view.querySelector('.rows');
     if (details) {
