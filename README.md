@@ -75,3 +75,29 @@ OpenShift で動かす手順、ログイン、環境変数は [構築と運用](
 | [監視](docs/monitoring.md) | Pod 監視の権限、Quarkus の指標、ディスク |
 | [データメッシュ](docs/data-mesh.md) | 到達の確認、拠点をまたぐ確認、Trino での評価 |
 | [一括設定](docs/bulk-setup.md) | クラスタが多いときの登録 |
+
+## 参考リンク
+
+### マニュアル
+
+- [操作マニュアル（画面付き）](docs/manual/README.md)
+
+### 関連リポジトリ
+
+| リポジトリ | 内容 |
+|---|---|
+| [quarkusdroneshop](https://github.com/quarkusdroneshop) | 試験の対象にしているデモ（droneshop） |
+| [quarkusdroneshop-ansible](https://github.com/quarkusdroneshop/quarkusdroneshop-ansible) | デモと Gangi を OpenShift に構築する手順 |
+| [datamesh-dataproducts](https://github.com/nmushino/datamesh-dataproducts) | データプロダクトの定義 |
+| [datamesh-console](https://github.com/nmushino/datamesh-console) | データメッシュの管理画面 |
+
+### 使っている技術の公式ドキュメント
+
+| 技術 | 使っている所 |
+|---|---|
+| [Quarkus](https://ja.quarkus.io/)、[Micrometer](https://quarkus.io/guides/telemetry-micrometer) | 本体、対象の指標 |
+| [Playwright](https://playwright.dev/docs/intro)、[codegen](https://playwright.dev/docs/codegen)、[noVNC](https://novnc.com/info.html) | 画面操作の記録と実行 |
+| [Podman](https://podman.io/docs)、[OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform) | 実行環境 |
+| [Keycloak](https://www.keycloak.org/documentation) | ログイン |
+| [Kubernetes のリソースメトリクス](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/)、[Prometheus API](https://prometheus.io/docs/prometheus/latest/querying/api/) | Pod とディスクの監視 |
+| [Trino](https://trino.io/docs/current/)、[OpenMetadata](https://docs.open-metadata.org/) | データプロダクトの評価とカタログ |
