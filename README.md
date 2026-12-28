@@ -82,15 +82,6 @@ OpenShift で動かす手順、ログイン、環境変数は [構築と運用](
 
 - [操作マニュアル（画面付き）](docs/manual/README.md)
 
-### 関連リポジトリ
-
-| リポジトリ | 内容 |
-|---|---|
-| [quarkusdroneshop](https://github.com/quarkusdroneshop) | 試験の対象にしているデモ（droneshop） |
-| [quarkusdroneshop-ansible](https://github.com/quarkusdroneshop/quarkusdroneshop-ansible) | デモと Gangi を OpenShift に構築する手順 |
-| [datamesh-dataproducts](https://github.com/nmushino/datamesh-dataproducts) | データプロダクトの定義 |
-| [datamesh-console](https://github.com/nmushino/datamesh-console) | データメッシュの管理画面 |
-
 ### 使っている技術の公式ドキュメント
 
 | 技術 | 使っている所 |
