@@ -174,4 +174,4 @@ html{scrollbar-gutter:stable}
 .langs button[aria-pressed="true"]{background:#2f6fb0;color:#fff}
 /* 英語はメニューが長いので詰める */
 html[lang="en"] header{column-gap:12px}html[lang="en"] header nav a{padding-left:4px;padding-right:4px;font-size:14px}html[lang="en"] header nav a.gear{padding-left:5px;padding-right:5px}
-.langs{margin-right:4px}
+.langs{margin-right:8px}
