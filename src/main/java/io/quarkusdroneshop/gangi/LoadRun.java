@@ -337,25 +337,51 @@ public class LoadRun {
         return stats.percentileMs(config.percentile());
     }
 
-    /** ステップ別の目標がある場合に、目標を超えたステップ名。 */
-    private List<String> over(Segment segment) {
-        var over = new ArrayList<String>();
-        if (stepGoals()) {
-            for (var e : segment.byStep.entrySet()) {
-                if (judged(e.getValue()) > goal(e.getKey()) * 1000) {
-                    over.add(stepNames.get(e.getKey()));
-                }
+    /** その負荷レベルの間に測った表示時間。測らないテストは空。 */
+    private Map<Integer, List<Double>> displayed(Segment segment) {
+        return render == null ? Map.of()
+                : render.during(segment.measureFrom, segment.endNanos == 0 ? System.nanoTime() : segment.endNanos);
+    }
+
+    /** 判定に使える回数を測れたステップの表示時間。 */
+    private Map<Integer, List<Double>> enough(Segment segment) {
+        var enough = new HashMap<>(displayed(segment));
+        enough.values().removeIf(v -> v.size() < RenderMonitor.MIN_SAMPLES);
+        return enough;
+    }
+
+    /**
+     * 目標を超えたステップ番号。表示時間を十分に測れたステップは表示時間、それ以外は応答時間で比べる。
+     */
+    private List<Integer> slow(Segment segment, Map<Integer, List<Double>> display) {
+        var slow = new ArrayList<Integer>();
+        for (var e : segment.byStep.entrySet()) {
+            var shown = display.get(e.getKey());
+            double value = shown == null ? judged(e.getValue())
+                    : RenderMonitor.percentile(shown, config.percentile());
+            if (value > goal(e.getKey()) * 1000) {
+                slow.add(e.getKey());
             }
         }
-        return over;
+        return slow;
+    }
+
+    /** ステップ別に判定する場合に、目標を超えたステップ名。 */
+    private List<String> over(Segment segment) {
+        var display = enough(segment);
+        if (!stepGoals() && display.isEmpty()) {
+            return List.of();
+        }
+        return slow(segment, display).stream().map(stepNames::get).toList();
     }
 
     private boolean passes(Segment segment) {
         double error = segment.stats.errorPercent();
-        if (!stepGoals()) {
+        var display = enough(segment);
+        if (!stepGoals() && display.isEmpty()) {
             return Analysis.ok(judged(segment.stats), error, config);
         }
-        return over(segment).isEmpty() && (error == 0 || error < config.maxErrorPercent());
+        return slow(segment, display).isEmpty() && (error == 0 || error < config.maxErrorPercent());
     }
 
     private void tickIfDue() {
@@ -582,13 +608,6 @@ public class LoadRun {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        var stages = done.stream().filter(s -> s.measured && s.stats.requests() > 0).map(this::stage).toList();
-        double total = (System.nanoTime() - startNanos) / 1e9;
-        var summaries = new ArrayList<Model.StepStat>();
-        for (int i = 0; i < stepStats.size(); i++) {
-            summaries.add(stepStats.get(i).summary(stepNames.get(i), total)
-                    .withGoal(stepGoals() ? goal(i) : null));
-        }
         Model.Render rendered = null;
         if (render != null) {
             try {
@@ -596,6 +615,13 @@ public class LoadRun {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
+        }
+        var stages = done.stream().filter(s -> s.measured && s.stats.requests() > 0).map(this::stage).toList();
+        double total = (System.nanoTime() - startNanos) / 1e9;
+        var summaries = new ArrayList<Model.StepStat>();
+        for (int i = 0; i < stepStats.size(); i++) {
+            summaries.add(stepStats.get(i).summary(stepNames.get(i), total)
+                    .withGoal(stepGoals() ? goal(i) : null));
         }
         var checks = evaluateProducts();
         report = Analysis.report(id, name, baseUrls, startedAt.toString(),
@@ -637,9 +663,11 @@ public class LoadRun {
         var seconds = Math.max(0.001, s.seconds());
         double p95 = s.stats.p95Ms();
         double error = s.stats.errorPercent();
+        var shown = displayed(s).values().stream().flatMap(List::stream).toList();
         return new Model.Stage(s.users, Stats.round(seconds), s.stats.requests(),
                 Stats.round(s.stats.requests() / seconds), s.stats.avgMs(), p95, error,
-                passes(s), s.phase, String.join("、", over(s)), s.stats.percentileMs(90));
+                passes(s), s.phase, String.join("、", over(s)), s.stats.percentileMs(90),
+                shown.isEmpty() ? null : RenderMonitor.percentile(shown, config.percentile()), !enough(s).isEmpty());
     }
 
     public record Status(String id, String scenarioName, boolean running, boolean finished, boolean hold, int users,

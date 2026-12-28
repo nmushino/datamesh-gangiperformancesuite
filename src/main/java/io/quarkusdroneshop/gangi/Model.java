@@ -98,7 +98,6 @@ public final class Model {
 
         public RunConfig {
             scheduled = scheduled != null && scheduled;
-            render = render != null && render;
             productIds = productIds == null ? List.of() : productIds;
             settleSeconds = settleSeconds == null ? 60 : settleSeconds;
             orderIdVar = orderIdVar == null || orderIdVar.isBlank() ? "orderId" : orderIdVar.strip();
@@ -107,6 +106,8 @@ public final class Model {
             baselineSeconds = baselineSeconds == null ? 30 : baselineSeconds;
             lag = lag == null || lag.url() == null || lag.url().isBlank() ? null : lag;
             mode = mode == null ? "normal" : mode;
+            // 限界の測定では画面の描画を測らない（保存した条件や定期実行に残っていても）
+            render = render != null && render && !"limit".equals(mode);
             percentile = percentile == null ? 95 : percentile;
             // 0 は完了時間の指定なし
             maxSeconds = maxSeconds == null ? 0 : maxSeconds;
@@ -127,7 +128,8 @@ public final class Model {
     }
 
     public record Stage(int users, double seconds, long requests, double rps, double avgMs, double p95Ms,
-            double errorPercent, boolean ok, String phase, String over, Double p90Ms) {
+            double errorPercent, boolean ok, String phase, String over, Double p90Ms, Double displayMs,
+            Boolean displayJudged) {
     }
 
     /** 追加した項目は、以前に保存したレポートでは null。 */

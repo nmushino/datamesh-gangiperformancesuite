@@ -1033,7 +1033,7 @@ async function test(id) {
       <label class="check"><input type="checkbox" id="think">シンキング時間を入れる</label>
       <h2 style="margin-top:18px">画面の表示時間</h2>
       <label class="check"><input type="checkbox" id="render">画面の表示時間も測る</label>
-      <p class="muted">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行、配置の時間を測ります（recorder コンテナが必要）。参考値で、合否には使いません。注文などの操作は、その回数だけ追加で実行されます。</p>
+      <p class="muted">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行、配置の時間を測ります（recorder コンテナが必要）。1つの人数で20回以上測れると、画面を開くステップの合否と「快適に使える上限」を表示時間で判定します（20回未満は参考値）。注文などの操作は、その回数だけ追加で実行されます。限界を探すテストでは測りません。</p>
       <p class="muted">性能テストと耐久テストは入れる、限界テストは入れないが標準です。外すと、応答を受けたらすぐ次を送ります。同じ人数でも負荷が大きく増えます。秒数はシナリオの編集で指定します。</p>
       <h2 style="margin-top:18px">完了時間</h2><div class="grid"><div><label for="mins">所要時間（分、空欄は指定しない）</label><input id="mins" type="number" min="1" max="1440"></div>
       <div><label for="until">または終了時刻</label><input id="until" type="time"></div></div>
@@ -1231,12 +1231,19 @@ async function test(id) {
     Object.entries(values).forEach(([k, v]) => { if (v != null && $(k)) $(k).value = v; });
     $('think').checked = !!c.thinking;
     $('render').checked = !!c.render;
+    syncRender();
     $('auto').checked = !!c.autoStop;
     seed = c.seed;
     $('againNote').hidden = false;
     $('againNote').textContent = missing ? '前回の条件を入れました。削除されたシナリオや監視対象は外れています。' : '前回の条件を入れました。';
   };
   const mode = () => view.querySelector('[name=mode]:checked').value;
+  // 限界の測定では、画面の表示時間は測らない
+  const syncRender = () => {
+    const limit = mode() === 'limit';
+    if (limit) $('render').checked = false;
+    $('render').disabled = limit;
+  };
   // 指定がなければ 0。終了時刻は、過ぎていれば翌日とみなす
   const limitSeconds = () => {
     if ($('until').value) {
@@ -1290,6 +1297,7 @@ async function test(id) {
     view.querySelector(`[name=mode][value=${kind.mode}]`).checked = true;
     Object.entries(kind.values(n('tgt') || 50)).forEach(([k, v]) => $(k).value = v);
     $('think').checked = kind.thinking;
+    syncRender();
     $('kindNote').textContent = kind.note;
     view.querySelectorAll('[data-kind]').forEach(o => o.classList.toggle('primary', o === b));
     $('narrow').hidden = mode() !== 'limit';
@@ -1301,6 +1309,7 @@ async function test(id) {
   $('until').oninput = () => { $('mins').value = ''; preview(); };
   view.querySelectorAll('[name=mode]').forEach(r => r.onchange = () => {
     $('think').checked = mode() !== 'limit';
+    syncRender();
     $('narrow').hidden = mode() !== 'limit';
     preview();
   });

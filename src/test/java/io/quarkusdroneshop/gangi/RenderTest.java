@@ -15,11 +15,14 @@ class RenderTest {
         var mapper = new ObjectMapper();
         var monitor = new RenderMonitor(null, mapper, List.of(), List.of(), List.of("top", "order"));
         for (int display : new int[] { 100, 300, 200 }) {
-            monitor.add(2, 0, mapper.readTree(
+            monitor.add(10, 2, 0, mapper.readTree(
                     "[{\"step\":0,\"ok\":true,\"responseMs\":10,\"fcpMs\":null,\"displayMs\":" + display
                             + ",\"scriptMs\":5,\"layoutMs\":1}]"));
         }
-        monitor.add(4, 0, mapper.readTree("[{\"step\":1,\"ok\":false,\"error\":\"HTTP 500\"}]"));
+        monitor.add(20, 4, 0, mapper.readTree("[{\"step\":1,\"ok\":false,\"error\":\"HTTP 500\"}]"));
+        assertEquals(List.of(100.0, 300.0, 200.0), monitor.during(10, 20).get(0));
+        assertTrue(monitor.during(11, 20).isEmpty());
+        assertEquals(300, RenderMonitor.percentile(monitor.during(0, 20).get(0), 95));
         var result = monitor.summary();
         assertEquals(4, result.runs());
         assertEquals(1, result.failedRuns());
@@ -31,5 +34,16 @@ class RenderTest {
         assertEquals(0, result.steps().get(0).step());
         assertTrue(result.steps().get(0).fcpMs() == null);
         assertEquals(2, result.levels().get(0).users());
+    }
+
+    @Test
+    void limitSearchNeverMeasuresDisplayTime() {
+        assertTrue(config("normal").render());
+        assertTrue(!config("limit").render());
+    }
+
+    private static Model.RunConfig config(String mode) {
+        return new Model.RunConfig("s", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, mode, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, true);
     }
 }

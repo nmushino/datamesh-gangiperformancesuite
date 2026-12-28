@@ -59,7 +59,11 @@ response times. "Screen display time details" below shows medians of these items
 | Style and layout | Time spent computing styles and layout |
 
 - Each run starts with no cache. Images, CSS and JavaScript are loaded.
-- Reference values only, not used for pass/fail. There are few samples, so they vary.
+- **Tests that measure it are judged by display time.** For each step, p90 / p95 of "Displayed" (steps that open a page) or of the
+  response time (other steps) is compared with the target. The error rate condition is unchanged. The "comfortable limit" follows the same judgement.
+- **Not measured in limit search** (the box cannot be ticked; judgement uses response time and error rate).
+- **Values with fewer than 20 measurements for a step at a user count are marked "reference"**, and that step is judged by response time.
+- A measurement is taken about every 5 to 10 seconds. For 20 or more, hold each user count for at least 3 minutes (longer in proportion to the number of mixed scenarios).
 - Values are affected by the speed and load of the machine running the recorder.
 - Orders and other operations are performed once more for every measurement.
 - Requests that do not open a page (API calls) are not measured.

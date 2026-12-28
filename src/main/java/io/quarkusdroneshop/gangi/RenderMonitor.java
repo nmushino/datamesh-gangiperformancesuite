@@ -14,9 +14,11 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 負荷の間、記録用ブラウザで1人分を繰り返し動かして、画面の表示にかかる時間を測る。
- * 負荷は HTTP の再生なので、JavaScript の実行と画面の描画はここでだけ測れる。値は参考で、合否には使わない。
+ * 負荷は HTTP の再生なので、JavaScript の実行と画面の描画はここでだけ測れる。測ったテストは、この表示時間で判定する。
  */
 class RenderMonitor {
+    /** 1つのステップ・1つの負荷レベルで、これより少ない回数の表示時間は参考値にして、判定に使わない。 */
+    static final int MIN_SAMPLES = 20;
     /** 対象への負担を増やしすぎないように、1回終わるごとに空ける時間。 */
     private static final long PAUSE_MILLIS = 5_000;
 
@@ -24,8 +26,9 @@ class RenderMonitor {
     record Part(Model.Scenario scenario, int offset) {
     }
 
-    record Sample(int users, int step, double responseMs, Double fcpMs, double displayMs, double scriptMs,
-            double layoutMs) {
+    /** startedAt は測り始めた時刻（System.nanoTime）。どの負荷レベルの値かを決めるのに使う。 */
+    record Sample(long startedAt, int users, int step, double responseMs, Double fcpMs, double displayMs,
+            double scriptMs, double layoutMs) {
     }
 
     private final Recorder recorder;
@@ -63,13 +66,14 @@ class RenderMonitor {
     }
 
     private void measure(int n, int users) {
+        long startedAt = System.nanoTime();
         var part = parts.get(n % parts.size());
         try {
             var rows = Csv.parse(part.scenario().csv());
             var vars = Preview.vars(rows, rows.isEmpty() ? 0 : n % rows.size());
             var body = recorder.post("/measure",
                     Map.of("allowedHosts", allowedHosts, "steps", Preview.replay(part.scenario(), vars)));
-            add(users, part.offset(), mapper.readTree(body).path("steps"));
+            add(startedAt, users, part.offset(), mapper.readTree(body).path("steps"));
         } catch (RuntimeException e) {
             synchronized (this) {
                 runs++;
@@ -79,7 +83,7 @@ class RenderMonitor {
         }
     }
 
-    synchronized void add(int users, int offset, JsonNode steps) {
+    synchronized void add(long startedAt, int users, int offset, JsonNode steps) {
         boolean failed = false;
         for (var s : steps) {
             int step = offset + s.path("step").asInt();
@@ -88,7 +92,7 @@ class RenderMonitor {
                 error = names.get(step) + ": " + s.path("error").asString("");
                 continue;
             }
-            samples.add(new Sample(users, step, s.path("responseMs").asDouble(),
+            samples.add(new Sample(startedAt, users, step, s.path("responseMs").asDouble(),
                     s.path("fcpMs").isNumber() ? s.path("fcpMs").asDouble() : null, s.path("displayMs").asDouble(),
                     s.path("scriptMs").asDouble(), s.path("layoutMs").asDouble()));
         }
@@ -96,6 +100,22 @@ class RenderMonitor {
         if (failed) {
             failedRuns++;
         }
+    }
+
+    /** 期間内に測り始めた表示時間を、ステップごとに返す。 */
+    synchronized Map<Integer, List<Double>> during(long from, long to) {
+        var result = new TreeMap<Integer, List<Double>>();
+        for (var s : samples) {
+            if (s.startedAt() - from >= 0 && to - s.startedAt() >= 0) {
+                result.computeIfAbsent(s.step(), k -> new ArrayList<>()).add(s.displayMs());
+            }
+        }
+        return result;
+    }
+
+    static double percentile(List<Double> values, int percent) {
+        var sorted = values.stream().mapToDouble(Double::doubleValue).sorted().toArray();
+        return Stats.round(sorted[Math.max(0, (int) Math.ceil(percent / 100.0 * sorted.length) - 1)]);
     }
 
     /** 測っている途中の1回は待ってから集計する。 */

@@ -37,7 +37,7 @@ Pressing one fills in the settings below. You can change them.
 | Hold time at the same count (s) | Length of each judged interval. 30 s or more when searching for the limit |
 | Use think time | When off, the next request is sent as soon as a response arrives |
 | Duration / end time | If given, the hold time is chosen to fit |
-| Also measure screen display time | Runs one browser user during load to measure [display time](../testing.en.md#screen-display-time) |
+| Also measure screen display time | Runs one browser user during load to measure [display time](../testing.en.md#screen-display-time) (not available in limit search) |
 
 The right side previews how users increase and when the test ends.
 
