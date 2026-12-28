@@ -114,7 +114,14 @@ header nav{flex:1;display:flex;flex-wrap:wrap;align-items:center}header nav a.ge
 header{column-gap:16px}header nav a{padding-left:10px;padding-right:10px}
 .legend i.dotted{height:0;border-top:2px dotted #2a78d6}.legend i.dashed{height:0;border-top:2px dashed #8a4b00}
 details.env summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:10px}details.env summary h2{margin:0}details.env summary::before{content:"▸"}details.env[open] summary::before{content:"▾"}
-.vchart{margin-top:24px}.vchart .plot{position:relative}.vchart svg{width:100%;touch-action:pan-y}.vchart .cursor line{stroke:#8593a0;stroke-width:1}.legend i.thick{height:8px}
+.vchart{margin-top:24px}.vchart .plot{position:relative}.vchart svg{width:100%;touch-action:pan-y}.vchart .cursor line{stroke:#8593a0;stroke-width:1}
+.vhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}.vhead h2{margin:0}
+.delta{border-radius:999px;padding:3px 12px;font-weight:700;background:#eef1f4;color:#3e4c59}.delta.good{background:#e3f4e8;color:#1f6b3a}.delta.bad{background:#fdecea;color:#a12c22}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-top:12px}
+.duo .panel{border:1px solid #e3e8ee;border-top:4px solid;border-radius:8px;padding:10px 10px 4px;min-width:0}
+.panelHead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}.panelHead .who{color:#fff;border-radius:4px;padding:1px 10px;font-weight:700;font-size:13px}
+.panelHead .peak{font-size:24px;font-weight:700}.panelHead .peak small{font-size:12px;font-weight:600;color:#52606d}
+.resourceName{margin:28px 0 0}
 button.steps{width:auto;min-width:0;min-height:0;border:1px solid #d5dce3;background:#eef1f4;color:#2746a8;padding:2px 12px;border-radius:999px;font-size:14px;cursor:pointer}dialog.wide{width:min(920px,94vw);max-width:94vw;max-height:80vh;overflow:auto;border:1px solid #d5dce3;border-radius:10px;padding:24px}dialog.wide::backdrop{background:rgba(15,23,42,.45)}
 #logout[hidden]{display:none}
 header nav .icons{margin-left:auto;display:flex;flex-wrap:nowrap}header nav .icons a.gear{margin-left:0}
@@ -181,3 +188,12 @@ html[lang="en"] header{column-gap:12px}html[lang="en"] header nav a{padding-left
 .langs{margin-right:8px}
 /* データメッシュの機能を使わない設定 */
 .no-mesh .mesh{display:none!important}.mesh-off{display:none}.no-mesh .mesh-off{display:block}
+/* 比較の表の差 */
+.diff{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:130px}.diff b{font-size:17px}.diff small{font-weight:700;color:#52606d}
+.diff.worse b,.diff.worse small{color:#a12c22}.diff.better b,.diff.better small{color:#1f6b3a}
+.diff .dbar{position:relative;flex-basis:100%;height:6px;border-radius:3px;background:#e8ecf0;overflow:hidden}
+.diff .dbar::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:#8593a0}
+.diff .dbar i{position:absolute;top:0;bottom:0;background:#6b7a8f}.diff.worse .dbar i{background:#c5362b}.diff.better .dbar i{background:#2b8a4b}
+.mark{display:inline-block;border-radius:999px;padding:2px 12px;font-weight:700;white-space:nowrap}
+.mark.worse{background:#c5362b;color:#fff}.mark.better{background:#2b8a4b;color:#fff}.mark.same{background:#eef1f4;color:#52606d}
+tr:has(.diff.worse)>td{background:#fdecea}tr:has(.diff.better)>td{background:#e8f5ec}

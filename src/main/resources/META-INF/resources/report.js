@@ -324,8 +324,8 @@ const percentileOf = c => c.percentile === 90 ? 90 : 95;
 const comparedPercentile = (r, base) =>
   percentileOf(r.config) === 90 && [...r.stages, ...base.stages].every(s => s.p90Ms != null) ? 90 : 95;
 
-/* 横軸を人数にして、今回と前回を重ねる。前は太い灰色、後は細い青なので、重なっても両方が見える */
-const VS = {left: 64, right: 1076, top: 30, bottom: 260, width: 1100, height: 300, now: '#2a78d6', before: '#b7c0ca'};
+/* 比較は、前と後を左右に並べる。目盛りは左右で同じにする */
+const VS = {width: 520, height: 240, left: 52, right: 500, top: 14, bottom: 208, colors: ['#6b7a8f', '#2a78d6']};
 
 /* 同じ人数を何度も測った区間は平均して、人数順に並べる */
 function byUsers(report, key, scale) {
@@ -338,76 +338,122 @@ function byUsers(report, key, scale) {
   return [...sum].map(([u, [total, count]]) => [u, total / count]).sort((a, b) => a[0] - b[0]);
 }
 
-/* 測っていない人数の値は、両隣の測定の間から求める。測定の範囲の外は null */
-function between(points, users) {
-  const i = points.findIndex(q => q[0] >= users);
-  if (i < 0 || (i === 0 && points[0][0] !== users)) return null;
-  if (points[i][0] === users) return {value: points[i][1], measured: true};
-  const [u0, v0] = points[i - 1], [u1, v1] = points[i];
-  return {value: v0 + (v1 - v0) * (users - u0) / (u1 - u0), measured: false};
-}
-
-function versus(title, r, base, key, unit, scale, names = ['前回', '今回'], goal = null) {
-  const before = byUsers(base, key, scale), now = byUsers(r, key, scale);
-  const all = [...before, ...now];
+/* lower は「小さいほど良い」。null は良し悪しを決めない */
+function duel(title, series, {unit, xUnit, names, goal = null, lower = null, subs = ['', '']}) {
+  const all = [...series[0], ...series[1]];
   if (!all.length) return '';
   const nice = v => { const step = 10 ** Math.floor(Math.log10(v / 4)); return 4 * step * [1, 2, 2.5, 5, 10].find(m => m * step >= v / 4); };
-  const right = nice(Math.max(...all.map(q => q[0]))), top = nice(Math.max(goal || 0, ...all.map(q => q[1])) * 1.1 || 1);
-  const x = u => VS.left + (VS.right - VS.left) * u / right, y = v => VS.bottom - (VS.bottom - VS.top) * v / top;
-  const users = [...new Set(all.map(q => q[0]))].sort((a, b) => a - b);
-  let worst = null;
-  const hover = users.map(u => {
-    const b = between(before, u), n = between(now, u);
-    const gap = b && n && b.value ? (n.value - b.value) / b.value * 100 : null;
-    if (gap != null && (!worst || Math.abs(gap) > Math.abs(worst.gap))) worst = {gap, users: u};
-    const text = v => !v ? '—' : num(v.value) + unit + (v.measured ? '' : '（推定）');
-    return {x: x(u), users: u, ys: [b && y(b.value), n && y(n.value)],
-      rows: [[names[0], text(b), '#8593a0'], [names[1], text(n), VS.now], ['差', gap == null ? '—' : (gap > 0 ? '+' : '') + num(gap) + '%', '#16212c']]};
-  });
-  const summary = !worst ? '同じ人数の測定がないため、差は比べられません。' : Math.abs(worst.gap) <= 10
-    ? `${names[0]}と${names[1]}はほぼ同じです（差は最大 ${num(Math.abs(worst.gap))}%）。`
-    : `差が最も大きいのは ${worst.users}人のときで、${names[1]}が ${num(Math.abs(worst.gap))}% ${worst.gap > 0 ? '高い' : '低い'}値です。`;
-  const line = (list, color, width, dot) => `<polyline fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" points="${list.map(q => `${x(q[0])},${y(q[1])}`).join(' ')}"/>`
-    + list.map(q => `<circle cx="${x(q[0])}" cy="${y(q[1])}" r="${dot}" fill="${color}"/>`).join('');
-  return `<section class="vchart" data-hover="${esc(JSON.stringify(hover))}"><h2>${title}</h2><p class="chart-count">${summary}</p>
-    <div class="legend"><span><i class="thick" style="background:${VS.before}"></i>${names[0]}</span><span><i style="background:${VS.now}"></i>${names[1]}</span>${goal ? `<span><i class="dashed"></i>目標 ${num(goal)}${unit}</span>` : ''}</div>
-    <div class="plot"><svg viewBox="0 0 ${VS.width} ${VS.height}" role="img" aria-label="${title}。${summary}">
-      <text x="${VS.left - 10}" y="14" text-anchor="end" font-size="13" fill="#52606d">${unit}</text>
+  // 時間の軸は、記録の終わりまで
+  const last = Math.max(1, ...all.map(q => q[0]));
+  const right = xUnit === '秒' ? last : nice(last), top = nice(Math.max(goal || 0, ...all.map(q => q[1])) * 1.1 || 1);
+  const x = v => VS.left + (VS.right - VS.left) * v / right, y = v => VS.bottom - (VS.bottom - VS.top) * v / top;
+  const peaks = series.map(list => list.length ? Math.max(...list.map(q => q[1])) : null);
+  const gap = peaks[0] && peaks[1] != null ? (peaks[1] - peaks[0]) / peaks[0] * 100 : null;
+  const same = gap != null && Math.abs(gap) <= 10;
+  const badge = gap == null ? '<span class="delta">比べられません</span>'
+    : `<span class="delta ${same || lower == null ? '' : (gap < 0) === lower ? 'good' : 'bad'}">${same ? 'ほぼ同じ' : gap > 0 ? '▲ 増加' : '▼ 減少'}　${gap > 0 ? '+' : ''}${num(gap)}%</span>`;
+  const maps = series.map(list => new Map(list));
+  const hover = [...new Set(all.map(q => q[0]))].sort((a, b) => a - b).map(at => ({x: x(at), label: num(at) + xUnit,
+    ys: maps.map(m => m.has(at) ? y(m.get(at)) : null), values: maps.map(m => m.has(at) ? num(m.get(at)) + unit : '—')}));
+  const panel = (list, i) => {
+    const color = VS.colors[i], points = list.map(q => `${x(q[0])},${y(q[1])}`).join(' ');
+    const average = list.length ? list.reduce((sum, q) => sum + q[1], 0) / list.length : null;
+    return `<div class="panel" style="border-top-color:${color}"><div class="panelHead"><span class="who" style="background:${color}">${names[i]}</span>
+      <span class="peak"><small>最大</small> ${peaks[i] == null ? '—' : num(peaks[i])}<small>${peaks[i] == null ? '' : unit}</small></span>
+      <span class="muted">${average == null ? '' : `平均 ${num(average)}${unit}`}　${subs[i]}</span></div>
+      <div class="plot"><svg viewBox="0 0 ${VS.width} ${VS.height}" role="img" aria-label="${esc(title)} ${names[i]}">
       ${[0, .25, .5, .75, 1].map(f => `<line x1="${VS.left}" x2="${VS.right}" y1="${y(top * f)}" y2="${y(top * f)}" stroke="#e8ecf0"/>
-        <text x="${VS.left - 10}" y="${y(top * f) + 4}" text-anchor="end" font-size="13" fill="#52606d">${num(top * f)}</text>
-        <text x="${x(right * f)}" y="${VS.bottom + 20}" text-anchor="middle" font-size="13" fill="#52606d">${num(right * f)}人</text>`).join('')}
+        <text x="${VS.left - 8}" y="${y(top * f) + 4}" text-anchor="end" font-size="13" fill="#52606d">${num(top * f)}</text>
+        <text x="${x(right * f)}" y="${VS.bottom + 20}" text-anchor="middle" font-size="13" fill="#52606d">${num(right * f)}${xUnit}</text>`).join('')}
       ${goal ? `<line x1="${VS.left}" x2="${VS.right}" y1="${y(goal)}" y2="${y(goal)}" stroke="#8a4b00" stroke-width="1.5" stroke-dasharray="6 4"/>` : ''}
-      ${line(before, VS.before, 8, 6)}${line(now, VS.now, 2, 3.5)}
-      <g class="cursor" hidden><line y1="${VS.top}" y2="${VS.bottom}"/><circle r="6" fill="#8593a0"/><circle r="5" fill="${VS.now}"/></g>
-    </svg></div></section>`;
+      ${list.length ? `<polygon fill="${color}" opacity="0.13" points="${x(list[0][0])},${VS.bottom} ${points} ${x(list.at(-1)[0])},${VS.bottom}"/>
+        <polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${points}"/>
+        ${list.length <= 30 ? list.map(q => `<circle cx="${x(q[0])}" cy="${y(q[1])}" r="4" fill="#fff" stroke="${color}" stroke-width="2"/>`).join('') : ''}`
+        : `<text x="${(VS.left + VS.right) / 2}" y="${VS.bottom / 2}" text-anchor="middle" font-size="14" fill="#52606d">記録がありません</text>`}
+      <g class="cursor" hidden><line y1="${VS.top}" y2="${VS.bottom}"/><circle r="5" fill="${color}"/></g>
+      </svg></div></div>`;
+  };
+  return `<section class="vchart" data-hover="${esc(JSON.stringify(hover))}" data-names="${esc(JSON.stringify(names))}">
+    <div class="vhead"><h2>${title}</h2>${badge}</div>
+    ${goal ? `<p class="chart-count">破線は目標の ${num(goal)}${unit} です。</p>` : ''}
+    <div class="duo">${series.map(panel).join('')}</div></section>`;
+}
+
+function versus(title, r, base, key, unit, scale, names, goal, lower) {
+  return duel(title, [byUsers(base, key, scale), byUsers(r, key, scale)], {unit, xUnit: '人', names, goal, lower});
+}
+
+/* 監視 Pod の値を、経過時間で比べる。左右で同じ区切りにして、区切りの中の最大値を出す */
+function resourceVersus(r, base, names) {
+  const reports = [base, r];
+  const names2 = [...new Set(reports.flatMap(p => (p.monitors || []).map(m => m.name)))];
+  const end = Math.max(0, ...reports.flatMap(p => (p.monitors || []).flatMap(m => m.samples.map(s => s.second))));
+  if (!names2.length || !end) return '<section style="margin-top:24px"><h2>リソースの比較</h2><p class="muted">監視Podの記録がないため、CPU やメモリは比べられません。テスト実行で監視するPodを選ぶと表示します。</p></section>';
+  const width = Math.max(1, Math.ceil(end / 100));
+  const series = (monitor, key) => {
+    const buckets = new Map();
+    (monitor?.samples || []).forEach(s => {
+      if (s[key] == null) return;
+      const at = Math.floor(s.second / width) * width;
+      buckets.set(at, Math.max(buckets.get(at) ?? 0, s[key]));
+    });
+    return [...buckets].sort((a, b) => a[0] - b[0]);
+  };
+  return names2.map(name => {
+    const found = reports.map(p => (p.monitors || []).find(m => m.name === name));
+    const limit = key => found.map(m => m?.[key] == null ? '' : `上限の ${num(m[key])}%`);
+    const charts = [['CPU使用量', 'cpuMilli', 'm', limit('cpuMax')], ['メモリ使用量', 'memoryMiB', 'MiB', limit('memoryMax')],
+      ['ヒープ使用量', 'heapMiB', 'MiB'], ['GC停止の割合', 'gcPercent', '%']]
+      .map(([label, key, unit, subs]) => duel(label, found.map(m => series(m, key)), {unit, xUnit: '秒', names, subs}))
+      .join('');
+    return charts ? `<h2 class="resourceName">リソース：${esc(name)}</h2>${charts}` : '';
+  }).join('');
 }
 
 function bindVersus(root) {
   root.querySelectorAll('.vchart').forEach(section => {
-    const points = JSON.parse(section.dataset.hover), plot = section.querySelector('.plot'), svg = plot.querySelector('svg');
-    plot.insertAdjacentHTML('beforeend', '<div class="tip-box" hidden></div>');
-    const tip = plot.querySelector('.tip-box'), cursor = plot.querySelector('.cursor');
-    svg.onpointerleave = () => { cursor.setAttribute('hidden', ''); tip.hidden = true; };
-    svg.onpointermove = svg.onpointerdown = e => {
-      const rect = svg.getBoundingClientRect(), at = (e.clientX - rect.left) / rect.width * VS.width;
-      const p = points.reduce((a, b) => Math.abs(b.x - at) < Math.abs(a.x - at) ? b : a);
-      cursor.removeAttribute('hidden');
-      const line = cursor.querySelector('line');
-      line.setAttribute('x1', p.x);
-      line.setAttribute('x2', p.x);
-      cursor.querySelectorAll('circle').forEach((c, i) => {
-        c.style.display = p.ys[i] == null ? 'none' : '';
-        c.setAttribute('cx', p.x);
-        c.setAttribute('cy', p.ys[i] ?? 0);
-      });
-      tip.hidden = false;
-      tip.innerHTML = `<strong>${p.users}人</strong>${p.rows.map(([k, v, color]) => `<div><i style="background:${color}"></i><span>${k} : </span><b>${v}</b></div>`).join('')}`;
-      const px = p.x / VS.width * rect.width;
-      tip.style.left = (p.x > VS.width / 2 ? px - tip.offsetWidth - 14 : px + 14) + 'px';
-      tip.style.top = Math.max(0, Math.min(e.clientY - rect.top + 8, rect.height - tip.offsetHeight)) + 'px';
-    };
+    const points = JSON.parse(section.dataset.hover), names = JSON.parse(section.dataset.names);
+    const plots = [...section.querySelectorAll('.plot')];
+    plots.forEach(plot => plot.insertAdjacentHTML('beforeend', '<div class="tip-box" hidden></div>'));
+    const hide = () => plots.forEach(plot => {
+      plot.querySelector('.cursor').setAttribute('hidden', '');
+      plot.querySelector('.tip-box').hidden = true;
+    });
+    // 片方を指すと、左右の同じ位置に印を出す
+    plots.forEach(plot => {
+      const svg = plot.querySelector('svg'), tip = plot.querySelector('.tip-box');
+      svg.onpointerleave = hide;
+      svg.onpointermove = svg.onpointerdown = e => {
+        const rect = svg.getBoundingClientRect(), at = (e.clientX - rect.left) / rect.width * VS.width;
+        const p = points.reduce((a, b) => Math.abs(b.x - at) < Math.abs(a.x - at) ? b : a);
+        hide();
+        plots.forEach((other, i) => {
+          const cursor = other.querySelector('.cursor'), line = cursor.querySelector('line'), dot = cursor.querySelector('circle');
+          cursor.removeAttribute('hidden');
+          line.setAttribute('x1', p.x);
+          line.setAttribute('x2', p.x);
+          dot.style.display = p.ys[i] == null ? 'none' : '';
+          dot.setAttribute('cx', p.x);
+          dot.setAttribute('cy', p.ys[i] ?? 0);
+        });
+        tip.hidden = false;
+        tip.innerHTML = `<strong>${p.label}</strong>${p.values.map((v, i) => `<div><i style="background:${VS.colors[i]}"></i><span>${names[i]} : </span><b>${v}</b></div>`).join('')}`;
+        const px = p.x / VS.width * rect.width;
+        tip.style.left = (p.x > VS.width / 2 ? px - tip.offsetWidth - 12 : px + 12) + 'px';
+        tip.style.top = Math.max(0, Math.min(e.clientY - rect.top + 8, rect.height - tip.offsetHeight)) + 'px';
+      };
+    });
   });
 }
+
+/* 差の値を大きく出し、増減の向きと大きさを棒で示す。棒は 20% で端まで伸びる */
+function diffCell(text, before, diff, state) {
+  const pct = before ? diff / before * 100 : null;
+  const width = pct == null ? 0 : Math.min(Math.abs(pct), 20) / 20 * 50;
+  return `<span class="diff ${state || 'same'}"><b>${text}</b>${pct == null ? '' : `<small>${pct > 0 ? '+' : ''}${num(pct)}%</small>`}
+    <span class="dbar" aria-hidden="true"><i style="${diff < 0 ? 'right' : 'left'}:50%;width:${width}%"></i></span></span>`;
+}
+const stateMark = {worse: '<span class="mark worse">▼ 悪化</span>', better: '<span class="mark better">▲ 改善</span>', same: '<span class="mark same">変化なし</span>'};
 
 /* リクエストごとの比較。同じ名前が複数あれば、出てきた順に対応させる。遅くなった順に並べる */
 function stepChanges(r, base, names) {
@@ -432,28 +478,27 @@ function stepChanges(r, base, names) {
   if (!rows.length) return '';
   const time = s => s?.requests ? sec(s[key]) + '秒' : '—';
   const error = s => s?.requests ? num(s.errorPercent) + '%' : '—';
-  const mark = {worse: '<span class="bad">▼ 悪化</span>', better: '<span class="good">▲ 改善</span>', same: '変化なし'};
   const worse = rows.filter(x => x.state === 'worse').length;
   return `<section style="margin-top:24px"><h2>リクエスト別の比較</h2><p class="chart-count">${worse ? `悪化したリクエストが ${worse}件あります。` : '悪化したリクエストはありません。'}遅くなった順に並べています。</p>
     ${table(['リクエスト', `p${n} ${names[0]}`, `p${n} ${names[1]}`, '差', `エラー率 ${names[0]} → ${names[1]}`, '判定'], rows.map(x => [esc(x.name), time(x.b), time(x.a),
-      x.diff == null ? '—' : Math.abs(x.diff) < 5 ? '0.00秒' : (x.diff > 0 ? '+' : '') + sec(x.diff) + '秒', `${error(x.b)} → ${error(x.a)}`,
-      x.state ? mark[x.state] : x.a?.requests ? `${names[1]}のみ` : x.b?.requests ? `${names[0]}のみ` : '—']))}
+      x.diff == null ? '—' : diffCell(Math.abs(x.diff) < 5 ? '0.00秒' : (x.diff > 0 ? '+' : '') + sec(x.diff) + '秒', x.b[key], x.diff, x.state), `${error(x.b)} → ${error(x.a)}`,
+      x.state ? stateMark[x.state] : x.a?.requests ? `${names[1]}のみ` : x.b?.requests ? `${names[0]}のみ` : '—']))}
     <p class="muted">テスト全体の値です。試した人数が違うと、差が出ることがあります。</p></section>`;
 }
 
 function compareHtml(r, base, rows, names = ['前回', '今回']) {
   const a = r.config, b = base.config;
   const differs = ['startUsers', 'maxUsers', 'stepSeconds', 'seed', 'goalP95Seconds', 'maxErrorPercent'].some(k => a[k] !== b[k]) || percentileOf(a) !== percentileOf(b);
-  const mark = {worse: '<span class="bad">▼ 悪化</span>', better: '<span class="good">▲ 改善</span>', same: '変化なし'};
   return `<section><h2>${names[0] === '前回' ? '前回との比較' : '比較の結果'}</h2>
     <p class="muted">${names[0]}: ${esc(reportName(base))}（${esc(new Date(base.startedAt).toLocaleString('ja-JP'))}）${names[0] === '前回' ? '' : `、${names[1]}: ${esc(reportName(r))}（${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}）`}。10% を超える差を「悪化」「改善」とします。${differs
       ? '<span class="ng">試験の条件が違うため、差は条件の違いによる可能性があります。</span>' : ''}</p>
     ${table(['項目', names[0], names[1], '差', '判定'], rows.map(c => [c.label, num(c.before) + c.unit, num(c.now) + c.unit,
-      (c.diff > 0 ? '+' : '') + num(c.diff) + c.unit, mark[c.state]]))}
+      diffCell((c.diff > 0 ? '+' : '') + num(c.diff) + c.unit, c.before, c.diff, c.state), stateMark[c.state]]))}
     <p class="muted">1回ずつの比較には測定の揺れが含まれます。悪化が出たら、同じ条件でもう一度実行して確かめてください。</p></section>
     ${stepChanges(r, base, names)}
-    ${versus(`人数ごとの p${comparedPercentile(r, base)} 応答時間（秒）`, r, base, `p${comparedPercentile(r, base)}Ms`, '秒', 1000, names, r.config.goalP95Seconds)}
-    ${versus('人数ごとの処理件数（件/秒）', r, base, 'rps', '件/秒', 1, names)}`;
+    ${versus(`人数ごとの p${comparedPercentile(r, base)} 応答時間（秒）`, r, base, `p${comparedPercentile(r, base)}Ms`, '秒', 1000, names, r.config.goalP95Seconds, true)}
+    ${versus('人数ごとの処理件数（件/秒）', r, base, 'rps', '件/秒', 1, names, null, false)}
+    ${resourceVersus(r, base, names)}`;
 }
 
 function reportHtml(r, actions = '', base = null) {
