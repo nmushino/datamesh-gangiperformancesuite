@@ -928,6 +928,8 @@ function planChart(levels, step, extra) {
 }
 
 async function test(id) {
+  // 「もう一度テスト」は、そのレポートの条件を入れて開く
+  const again = id?.startsWith('again-') ? (await api('/reports/' + encodeURIComponent(id.slice(6)))).config : null;
   const [list, targets] = await Promise.all([api('/scenarios'), api('/targets')]);
   const [disks, hosts, products] = await Promise.all([api('/disks'), api('/hosts'), api('/products')]);
   if (!list.length) { view.innerHTML = '<section>先に<a href="#scenarios">シナリオ</a>を登録してください。</section>'; return; }
@@ -937,6 +939,7 @@ async function test(id) {
   const domainName = host => { const h = hosts.find(x => x.host === host); return esc(host) + (h?.note ? `（${esc(h.note)}）` : ''); };
   const groups = [...new Set(list.map(domainOf))].sort().map(host => [host, list.filter(s => domainOf(s) === host)]);
   view.innerHTML = `<div><h1>テスト実行</h1><div class="muted">段階的に人数を増やして、どこまで耐えられるかを調べます</div></div>
+  <p id="againNote" class="muted" role="status" hidden></p>
   <section><h2>シナリオ</h2><p class="muted">複数選ぶと、仮想ユーザーが繰り返すたびに、割合に応じてランダムに選んで実行します。</p>
     <div class="actions" style="margin:0 0 12px"><button type="button" id="choose">ドメインとシナリオを選ぶ</button></div>
     <p id="composite" class="composite" hidden></p>
@@ -1127,6 +1130,37 @@ async function test(id) {
   };
   view.querySelectorAll('.weight').forEach(w => w.oninput = mixNote);
   share();
+  // 前回の条件を入れる。許可の確認だけは、毎回チェックしてもらう
+  const restore = c => {
+    let missing = 0;
+    const checkOnly = (selector, ids) => {
+      const boxes = [...view.querySelectorAll(selector)];
+      boxes.forEach(b => b.checked = (ids || []).includes(b.value));
+      missing += (ids || []).filter(x => !boxes.some(b => b.value === x)).length;
+    };
+    const mixed = c.mix?.length ? c.mix : [{scenarioId: c.scenarioId}];
+    checkOnly('.sc', mixed.map(m => m.scenarioId));
+    share();
+    mixed.forEach(m => { if (m.weight && weight(m.scenarioId)) weight(m.scenarioId).value = m.weight; });
+    mixNote();
+    checkOnly('.target', c.targetIds);
+    checkOnly('.disk', c.diskIds);
+    checkOnly('.product', c.productIds);
+    checkOnly('.watch', c.watchIds);
+    view.querySelector(`[name=mode][value=${c.mode === 'limit' ? 'limit' : 'normal'}]`).checked = true;
+    $('narrow').hidden = mode() !== 'limit';
+    const values = {start: c.startUsers, max: c.maxUsers, lo: c.minIncrement, hi: c.maxIncrement, sec: c.stepSeconds,
+      prec: c.precision, rep: c.repeats, cool: c.cooldownSeconds, soak: c.soakSeconds, baseSec: c.baselineSeconds,
+      pct: c.percentile, goal: c.goalP95Seconds, err: c.maxErrorPercent, tgt: c.targetUsers,
+      settle: c.settleSeconds, orderVar: c.orderIdVar, mins: c.maxSeconds ? Math.round(c.maxSeconds / 6) / 10 : null,
+      lagUrl: c.lag?.url, lagGroup: c.lag?.group, lagMax: c.lag?.maxLag, lagAuth: c.lag?.headers?.Authorization};
+    Object.entries(values).forEach(([k, v]) => { if (v != null && $(k)) $(k).value = v; });
+    $('think').checked = !!c.thinking;
+    $('auto').checked = !!c.autoStop;
+    seed = c.seed;
+    $('againNote').hidden = false;
+    $('againNote').textContent = missing ? '前回の条件を入れました。削除されたシナリオや監視対象は外れています。' : '前回の条件を入れました。';
+  };
   const mode = () => view.querySelector('[name=mode]:checked').value;
   // 指定がなければ 0。終了時刻は、過ぎていれば翌日とみなす
   const limitSeconds = () => {
@@ -1216,6 +1250,7 @@ async function test(id) {
       mode: mode(), precision: n('prec'), repeats: n('rep'), cooldownSeconds: n('cool'), soakSeconds: n('soak')}});
     location.hash = 'running';
   });
+  if (again) restore(again);
   await preview();
   // 開始時刻は「今」なので、画面を開いている間は進める
   clearInterval(timer);
@@ -1413,7 +1448,7 @@ async function report(id) {
     `<option value="${b.id}">${esc(new Date(b.startedAt).toLocaleString('ja-JP'))}（${esc(b.title ? b.title + '、' : '')}上限 ${b.comfortableUsers}人）</option>`).join('')}</select></label>` : '';
   const show = async baseId => {
     const base = baseId ? await get(baseId) : null;
-    view.innerHTML = reportHtml(r, exports + '<a class="button" href="#test">もう一度テスト</a>' + `<a class="button" href="#schedules/${r.id}">定期実行にする</a>` + picker, base);
+    view.innerHTML = reportHtml(r, exports + `<a class="button" href="#test/again-${r.id}">もう一度テスト</a>` + `<a class="button" href="#schedules/${r.id}">定期実行にする</a>` + picker, base);
     catalogPanel(r);
     aiPanel(r);
     reportManage(r);

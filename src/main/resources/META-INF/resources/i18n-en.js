@@ -1155,4 +1155,6 @@ window.GANGI_EN = [
 ["サイト名は英数字と - で30文字までです", "Site names are up to 30 letters, digits or -"],
 ["トークンの取得元を指定する場合は、クライアント ID と秘密の名前も入れてください", "With a token URL, also enter the client ID and the secret name"],
 ["トークンを取得できません", "Cannot obtain a token"],
+["前回の条件を入れました。削除されたシナリオや監視対象は外れています。", "Filled in the previous settings. Deleted scenarios and monitored targets are left out."],
+["前回の条件を入れました。", "Filled in the previous settings."],
 ];
