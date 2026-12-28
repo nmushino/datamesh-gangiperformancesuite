@@ -1,0 +1,138 @@
+# 構築と運用
+
+[← README に戻る](../README.md)
+
+## 前提
+
+| 使う機能 | 必要なもの |
+|---|---|
+| 手元で動かす | Podman |
+| OpenShift で動かす | `oc` と、ログイン用の Keycloak |
+| 画面操作を記録してシナリオを作る | Playwright。記録用ブラウザ（`recorder/`）のコンテナに入っているので、インストールは不要 |
+| 自分の端末で記録して HAR を取り込む | Node.js と Playwright（`npx playwright codegen --save-har`） |
+
+負荷をかけるときは Playwright を使いません。ブラウザを動かさず、記録した HTTP の通信を再生します。
+そのため、画面の描画や JavaScript の実行にかかる時間は測れません。HAR は、ほかの方法で取得したものも取り込めます。
+
+## 構築方法
+
+同じアプリを、手元の Podman と OpenShift のどちらでも動かせます。
+
+| | Podman | OpenShift |
+|---|---|---|
+| 向いている使い方 | シナリオ作り、小さな確認、手元だけの対象 | 本番に近い負荷試験、チームでの利用 |
+| ログイン | なし（手元からだけ開ける）。`GANGI_PASSWORD` で Basic 認証 | Keycloak |
+| 画面の URL | http://localhost:8089 | Route のホスト |
+| データの保存先 | ボリューム `gangi-data` | PVC `gangi-data`（1Gi） |
+| Pod の監視 | 「設定」でクラスタを登録 | 同じクラスタは権限を付けるだけ。別クラスタは「設定」で登録 |
+
+Pod を監視する権限の付け方は、[監視](monitoring.md#pod-監視の権限)を見てください。
+
+### Podman で構築する
+
+必要なものは Podman だけです。macOS では、先に `podman machine start` を実行してください。
+リポジトリを取得した場所で、次を実行します。
+
+```bash
+deploy/podman.sh up
+```
+
+本体、記録用ブラウザ、練習用のダミー店の3つをビルドして、1 つの Pod で起動します。
+画面は http://localhost:8089 、ダミー店は http://localhost:8088 です。初回はイメージの取得とビルドに時間がかかります。
+更新するときも同じコマンドです。止めるときは次を実行します。データは残ります。
+
+```bash
+deploy/podman.sh down
+```
+
+| 環境変数 | 内容 |
+|---|---|
+| `GANGI_ALLOWED_HOSTS` | 負荷をかけてよいホスト（カンマ区切り）。指定した分は固定で、画面から削除できません。ほかは「ドメイン登録」画面で登録します |
+| `GANGI_PASSWORD` | 設定すると Basic 認証（ユーザー名 `gangi`） |
+| `GANGI_PORT`・`GANGI_DUMMY_PORT` | 手元のポート（既定 8089・8088） |
+| `GANGI_SECRET_<名前>` | シナリオや接続先の `${secret.名前}` で読む秘密の値 |
+
+### OpenShift で構築する
+
+`oc` でログインし、ログインに使う Keycloak を用意してください。負荷をかける対象とは、別のクラスタか別のノードに置くのがおすすめです。
+
+**1. プロジェクトを作る**
+
+```bash
+oc new-project gangi
+```
+
+**2. Keycloak のクライアントと Secret を作る**
+
+Keycloak にクライアント `gangi`（confidential、リダイレクト先 `https://<Route のホスト>/*`）を作り、接続情報を
+Secret `gangi-oidc` に入れます。Secret が無いと起動しません。`GANGI_OIDC_ROLE` を足すと、そのレルムロールを持つ人だけが使えます。
+別のクライアント名にする場合は `GANGI_OIDC_CLIENT_ID` を足します。
+
+```bash
+oc create secret generic gangi-oidc --from-literal=GANGI_OIDC_ISSUER=https://<Keycloak>/realms/<レルム> --from-literal=GANGI_OIDC_CLIENT_SECRET='<クライアントの秘密の値>'
+```
+
+シナリオや接続先で `${secret.名前}` を使う場合は、Secret `gangi-scenario` に `GANGI_SECRET_<名前>` の形で入れます（任意）。
+
+**3. 定義を適用する**
+
+[`deploy/openshift.yaml`](../deploy/openshift.yaml) の ConfigMap `gangi` の `GANGI_ALLOWED_HOSTS` を、対象の環境に書き換えてから適用します。
+
+```bash
+oc apply -f deploy/openshift.yaml
+```
+
+**4. イメージをビルドする**
+
+本体は、Dockerfile をルートに置いた一時コピーからビルドします。記録用ブラウザもビルドします。
+
+```bash
+d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
+```
+
+```bash
+oc start-build gangi-recorder --from-dir=recorder --follow
+```
+
+ビルドが終わると Deployment が自動で入れ替わります。画面の URL は次で確認します。
+
+```bash
+oc get route gangi -o jsonpath='{.spec.host}'
+```
+
+quarkusdroneshop-ansible を使う場合は、`gangi` ステージがこの設定を自動で行います。
+
+### 開発用に直接動かす
+
+Java 21 と Maven がある環境では、コンテナを使わずに起動できます。画面操作の記録には、記録用ブラウザのコンテナが必要です。
+
+```bash
+mvn quarkus:dev
+```
+
+http://localhost:8089 を開き、「例を追加」するか HAR を取り込みます。自分の端末で HAR を作る場合は、次のとおりです。
+
+```bash
+npx playwright codegen --save-har=order.har http://localhost:8080
+```
+
+送信できるホストは、`GANGI_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
+
+## 練習用のダミー店
+
+`deploy/podman.sh up` は、練習用のダミー店 (`dummy/site.js`) も起動します。手元のブラウザでは http://localhost:8088、
+シナリオの対象 URL には `http://localhost:8088` を指定します。`/admin` で処理時間、同時処理数、失敗の割合を変えられます。
+
+## 初期化
+
+「設定」の一番下の「初期化する」で、登録と結果をまとめて消せます。元に戻せないため、残したいシナリオは先に書き出してください。
+
+- 消えるもの: ドメイン、シナリオ（引き継ぎの候補を含む）、監視Pod、ディスク監視、データプロダクト、レポート（AI評価の結果を含む）、定期実行
+- 残るもの: 監視するクラスタ、Trino と AI評価の接続先、起動時に指定したドメイン（`GANGI_ALLOWED_HOSTS`）
+- テストの実行中は使えません
+
+## 表示言語
+
+ヘッダの JA / EN で切り替えます。選んだ言語はブラウザに保存します。
+英語の文言は `src/main/resources/META-INF/resources/i18n-en.js` の「日本語 → 英語」の対応です。画面の文言を足したら、ここにも足します。
+書き出すファイル（HTML / CSV / JUnit）と AI 評価の文章は日本語のままです。
