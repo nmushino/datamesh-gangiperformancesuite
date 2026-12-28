@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Gangi">
+<title>Gangi</title>
+  <rect width="64" height="64" rx="14" fill="#fff8ee"/>
+  <g transform="translate(3.600 5.200) scale(.88)">
+  <!-- 翼 -->
+  <path d="M42 36 C39 19 27 7 7 6 C12 10 13 12 11 14 C17 15 18 18 16 20 C22 21 23 24 21 26 C24 29 24 33 23 37 Z" fill="#c9762f"/>
+  <!-- 胴と尾 -->
+  <path d="M3 34 C8 35 11 36 13 37 C21 31 34 31 45 34 C46 45 36 51 26 50 C17 49 12 45 10 42 L3 43 L8 39 Z" fill="#efa04c"/>
+  <!-- 胸 -->
+  <path d="M45 34 C46 42 42 47 36 49 C34 43 36 36 40 32 Z" fill="#d5d8dc"/>
+  <!-- 首と頭 -->
+  <path d="M39 33 C45 31 45 24 49 20 C52 16 58 16 60 20 C62 24 59 27 55 27 C52 29 51 36 45 37 Z" fill="#15181d"/>
+  <path d="M59.500 20 L64 23.200 L59 25 Z" fill="#4a4f57"/>
+  <circle cx="54.500" cy="20.800" r="2.100" fill="#fff"/>
+  <circle cx="55.100" cy="20.800" r="1.100" fill="#15181d"/>
+  <!-- 手前の羽の重なり -->
+  <path d="M38 39 C32 35 24 36 18 40 C22 40 23 41 22 42 C27 45 35 45 38 39 Z" fill="#c9762f"/>
+  </g>
+</svg>

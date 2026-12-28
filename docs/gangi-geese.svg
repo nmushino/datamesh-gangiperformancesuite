@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" role="img" aria-label="V字の編隊で飛ぶ雁">
+<title>Gangi — 雁の編隊</title>
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#dbe7f7"/><stop offset="0.65" stop-color="#f7ecd9"/><stop offset="1" stop-color="#f6d9b4"/>
+  </linearGradient>
+  <g id="goose">
+  <!-- 奥の翼 -->
+  <path d="M-6,-6 C-22,-40 -44,-62 -74,-74 C-66,-64 -68,-60 -76,-58 C-62,-52 -62,-48 -68,-44 C-52,-38 -34,-20 -26,-2 Z" fill="#5a6577"/>
+  <!-- 尾 -->
+  <path d="M-46,4 L-78,-2 L-70,8 L-80,16 L-44,16 Z" fill="#2b3447"/>
+  <path d="M-52,11 L-68,13 L-48,18 Z" fill="#f4f1ea"/>
+  <!-- 胴 -->
+  <path d="M-52,8 C-34,-14 12,-14 34,-2 C30,18 4,28 -20,24 C-36,22 -48,16 -52,8 Z" fill="#8a7a68"/>
+  <path d="M-40,18 C-18,28 12,24 30,6 C22,20 4,30 -18,28 C-28,27 -36,23 -40,18 Z" fill="#e8e1d3"/>
+  <!-- 首と頭 -->
+  <path d="M22,-7 C44,-8 58,-20 72,-26 C82,-31 92,-26 92,-18 C92,-11 84,-9 76,-10 C62,-6 50,10 30,10 Z" fill="#3b3a3f"/>
+  <path d="M90,-22 L108,-16 L90,-13 Z" fill="#e8963a"/>
+  <path d="M76,-27 C80,-24 82,-19 80,-13 C86,-14 90,-18 90,-23 C86,-28 80,-29 76,-27 Z" fill="#f4f1ea"/>
+  <circle cx="82" cy="-21" r="2.4" fill="#1c1f26"/>
+  <!-- 手前の翼 -->
+  <path d="M14,-4 C6,-40 -12,-72 -46,-96 C-42,-84 -46,-80 -55,-80 C-42,-72 -44,-66 -53,-64 C-40,-58 -40,-52 -49,-48 C-34,-42 -30,-24 -26,4 C-12,10 4,6 14,-4 Z" fill="#2b3447"/>
+  <path d="M10,-6 C2,-30 -10,-48 -26,-64 C-22,-44 -20,-22 -18,2 C-8,4 2,2 10,-6 Z" fill="#6d6154"/>
+</g>
+</defs>
+<rect width="900" height="640" fill="url(#sky)"/>
+<circle cx="760" cy="500" r="74" fill="#d8352a" opacity="0.88"/>
+<path d="M0,560 C130,520 240,575 370,552 C520,524 640,590 900,540 L900,640 L0,640 Z" fill="#9aa8c4" opacity="0.7"/>
+<path d="M0,600 C180,560 330,620 520,590 C680,566 800,610 900,590 L900,640 L0,640 Z" fill="#56668c"/>
+<use href="#goose" transform="translate(690 190) rotate(-8) scale(1.35)"/>
+<use href="#goose" transform="translate(505 185) rotate(-8) scale(1.0)"/>
+<use href="#goose" transform="translate(330 190) rotate(-8) scale(0.78)"/>
+<use href="#goose" transform="translate(175 200) rotate(-8) scale(0.6)"/>
+<use href="#goose" transform="translate(600 330) rotate(-8) scale(1.0)"/>
+<use href="#goose" transform="translate(500 450) rotate(-8) scale(0.8)"/>
+<use href="#goose" transform="translate(415 545) rotate(-8) scale(0.62)"/>
+</svg>
