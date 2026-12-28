@@ -1037,23 +1037,62 @@ async function test(id) {
     // すでに選んだシナリオがあるドメインは、選んだ状態で開く
     const domains = new Set(list.filter(s => draft.has(s.id)).map(domainOf));
     const chooseDomains = () => {
+      // ドメインは表で選ぶ。絞り込みと「選択中だけ表示」は行を隠すだけで、選択は変えない
+      const rows = hosts.map(h => ({ host: h.host, note: h.note || '', found: scenariosOf(h.host).length }));
       dialog.innerHTML = `<h2>ドメインを選ぶ</h2>
         <p class="muted">複数のドメインを選ぶと、複合シナリオを組めます。</p>
-        <div class="pickList"><fieldset><legend>ドメイン</legend>${hosts.map(h => {
-          const found = scenariosOf(h.host).length;
-          return `<label class="check"><input type="checkbox" value="${esc(h.host)}" ${domains.has(h.host) ? 'checked' : ''} ${found ? '' : 'disabled'}>${domainName(h.host)}
-            <span class="muted">シナリオ ${found}件</span></label>`;
-        }).join('') || '<p class="muted">ドメインは、まだありません。<a href="#domains">ドメインを登録する</a></p>'}</fieldset></div>
+        ${rows.length ? `<div class="pickTools">
+          <input type="search" id="pickFilter" placeholder="ドメイン名・メモで絞り込む" aria-label="ドメインを絞り込む">
+          <label class="check"><input type="checkbox" id="pickOnly">選択中だけ表示</label></div>
+        <div class="pickList"><table class="pickTable">
+          <thead><tr><th scope="col"><input type="checkbox" id="pickAll" aria-label="表示中をすべて選ぶ"></th><th scope="col">ドメイン</th><th scope="col">メモ</th><th scope="col">シナリオ</th></tr></thead>
+          <tbody>${rows.map(r => `<tr class="${r.found ? '' : 'off'}">
+            <td><input type="checkbox" value="${esc(r.host)}" aria-label="${esc(r.host)}" ${domains.has(r.host) ? 'checked' : ''} ${r.found ? '' : 'disabled'}></td>
+            <td>${esc(r.host)}</td><td>${esc(r.note)}</td><td>${r.found}件</td></tr>`).join('')}</tbody></table>
+          <p class="muted" id="pickNone" hidden>該当するドメインはありません</p></div>`
+      : '<p class="muted">ドメインは、まだありません。<a href="#domains">ドメインを登録する</a></p>'}
         <p class="muted" role="status"></p>
         <div class="actions"><button type="button" class="primary" id="pickNext">次へ</button><button type="button" id="pickCancel">キャンセル</button></div>`;
+      const boxes = [...dialog.querySelectorAll('.pickTable tbody input')];
+      const shown = () => boxes.filter(c => !c.disabled && !c.closest('tr').hidden);
       const count = () => {
-        dialog.querySelector('[role=status]').textContent = `選択中：${domains.size}ドメイン`;
+        boxes.forEach(c => { c.checked = domains.has(c.value); c.closest('tr').classList.toggle('on', c.checked); });
+        const all = $('pickAll');
+        if (all) {
+          const now = shown(), on = now.filter(c => c.checked).length;
+          all.checked = now.length > 0 && on === now.length;
+          all.indeterminate = on > 0 && on < now.length;
+          all.disabled = !now.length;
+        }
+        const total = rows.filter(r => domains.has(r.host)).reduce((sum, r) => sum + r.found, 0);
+        dialog.querySelector('[role=status]').textContent = `選択中：${domains.size}ドメイン・シナリオ ${total}件`;
         $('pickNext').disabled = !domains.size;
       };
-      dialog.querySelectorAll('.pickList input').forEach(c => c.onchange = () => {
-        c.checked ? domains.add(c.value) : domains.delete(c.value);
+      const filter = () => {
+        const word = $('pickFilter').value.trim().toLowerCase(), only = $('pickOnly').checked;
+        rows.forEach((r, i) => {
+          boxes[i].closest('tr').hidden = !`${r.host} ${r.note}`.toLowerCase().includes(word) || (only && !domains.has(r.host));
+        });
+        $('pickNone').hidden = boxes.some(c => !c.closest('tr').hidden);
         count();
+      };
+      boxes.forEach(c => {
+        c.onchange = () => {
+          c.checked ? domains.add(c.value) : domains.delete(c.value);
+          filter();
+        };
+        // 行のどこを押しても、チェックを切り替える
+        c.closest('tr').onclick = e => { if (e.target !== c) c.click(); };
       });
+      if (rows.length) {
+        $('pickFilter').oninput = filter;
+        $('pickOnly').onchange = filter;
+        $('pickAll').onchange = () => {
+          const on = $('pickAll').checked;
+          shown().forEach(c => on ? domains.add(c.value) : domains.delete(c.value));
+          filter();
+        };
+      }
       $('pickCancel').onclick = () => dialog.close();
       $('pickNext').onclick = chooseScenarios;
       count();

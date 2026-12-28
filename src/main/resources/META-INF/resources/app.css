@@ -159,6 +159,10 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .pickList{max-height:50vh;overflow:auto;margin:12px 0}
 .mix tr.cat th{width:auto;text-align:left;background:#eef1f4;font-weight:700;padding:8px 12px}
 .pickList fieldset{border:1px solid #d5dce3;border-radius:8px;margin:0 0 12px;padding:6px 12px 10px}.pickList legend{font-weight:700;padding:0 6px}
+.pickTools{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}.pickTools input[type=search]{flex:1;min-width:220px}
+.pickTable th:first-child,.pickTable td:first-child{width:36px}.pickTable th:last-child,.pickTable td:last-child{text-align:right;white-space:nowrap}
+.pickTable td{overflow-wrap:anywhere}.pickTable tbody tr{cursor:pointer}.pickTable tbody tr:hover{background:#eef1f4}
+.pickTable tbody tr.on{background:#e6eefb}.pickTable tbody tr.off{cursor:default;color:#52606d;background:none}
 .composite{margin:0 0 12px;padding:10px 14px;border-radius:8px;background:#e6eefb}
 .usage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:stretch}
 .usage .usageNote{margin:6px 0 0;font-size:13px}
