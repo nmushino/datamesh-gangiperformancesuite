@@ -1,5 +1,7 @@
 # 8. 設定
 
+**日本語** | [English](08-settings.en.md)
+
 [← 監視とデータメッシュ](07-monitoring.md) ｜ [目次](README.md)
 
 右上の歯車で開きます。

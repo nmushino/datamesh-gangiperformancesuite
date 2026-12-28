@@ -1,5 +1,7 @@
 # シナリオの作成と確認
 
+**日本語** | [English](scenarios.en.md)
+
 [← README に戻る](../README.md)
 
 ## 画面を操作してシナリオを作る

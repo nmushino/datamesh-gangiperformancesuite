@@ -1,0 +1,63 @@
+# Running tests and reports
+
+[日本語](testing.md) | **English**
+
+[← Back to README](../README.en.md)
+
+## Test types
+
+Choosing performance, limit or endurance on the test screen fills in the settings. To use different criteria for reads and
+writes, set a target time per step in the scenario. An endurance test uses the same start and maximum users, for up to 24 hours.
+If memory per Pod keeps growing in a test of 10 minutes or more with a constant user count, the report says so
+(monitored targets must be registered).
+
+## Finding the limit
+
+Choosing to search for the limit measures in this order.
+
+1. Raise users by random amounts until the goal (p90 or p95 response time, and error rate) is exceeded
+2. Halve the range between that count and the one before until the difference reaches the "step" (default 5 users)
+3. Measure again, moving up and down by the step from the previous result, and report the median and spread (default 3 rounds)
+4. If requested, confirm by keeping that count for a long time
+
+Before each round the load is lowered so the target recovers, and up to 5 seconds right after an increase are not judged.
+
+- Use **at least 30 seconds at the same user count** (60 or more if possible). Shorter windows have few requests and results vary.
+- The value applies to that scenario, data volume and Pod layout. For autoscaling targets, decide first whether to fix the Pod count.
+- While searching you cannot change the user count by hand. You can stop.
+
+## Mixing scenarios
+
+Select several scenarios on the test screen and set their shares (100% in total, up to 10). Each time a virtual user repeats,
+it picks a scenario by share. Actual shares and success/failure are shown in the report.
+
+## Finish time
+
+If you give a duration or end time, the time at each user count is chosen to fit, and the test ends at that time.
+A limit search that runs out of time reports the result up to that point.
+
+## Comparison and scheduled runs
+
+When the same scenario has run twice or more, the report shows a comparison with the previous run. Items more than 10% worse
+are marked as degraded. "Schedule" on a report runs the same conditions automatically on chosen days and times.
+Schedules run only while Gangi Performance Suite is running; missed times are not run later. Orders and other operations are
+really performed. Reports created by a schedule are marked in the list and in the report heading.
+
+## Load generator check
+
+During a test, TCP connect time to the target is measured every 3 seconds. The report summarizes the load generator's CPU,
+changes in connect time and connection failures, folded away when there is no problem. It only covers up to the target's
+entry point (router and so on).
+
+## Trends
+
+Shown in reports of tests with disk or Pod monitoring. For PVC usage it estimates the time to reach the limit (80% if unset);
+for write volume and memory it looks at correlation with the user count. It needs at least 60 seconds and 6 data points.
+Predictions are rough straight-line extrapolations.
+
+## AI review
+
+Register an OpenAI-compatible API URL (up to `/v1`) and model name (for Qwen4, `qwen4-35b-a3b`) in "Settings", then create a
+summary, issues and next actions from the report. Data is sent only when you press the button, and you can check what will be
+sent (time series points, sample data, headers and bodies are not included).
+It has not been verified against a real Qwen4 server. With the dummy shop, use `http://localhost:8088/v1`.

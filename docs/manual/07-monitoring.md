@@ -1,5 +1,7 @@
 # 7. 監視とデータメッシュ
 
+**日本語** | [English](07-monitoring.en.md)
+
 [← レポート](06-report.md) ｜ [目次](README.md) ｜ [設定 →](08-settings.md)
 
 ## 監視する Pod を登録する

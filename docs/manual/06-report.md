@@ -1,5 +1,7 @@
 # 6. レポート
 
+**日本語** | [English](06-report.en.md)
+
 [← テスト実行](05-test.md) ｜ [目次](README.md) ｜ [監視とデータメッシュ →](07-monitoring.md)
 
 ## 一覧

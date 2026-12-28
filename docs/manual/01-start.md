@@ -1,5 +1,7 @@
 # 1. はじめに
 
+**日本語** | [English](01-start.en.md)
+
 [目次](README.md) ｜ [ドメイン登録 →](02-domains.md)
 
 ## 起動する

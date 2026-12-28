@@ -1,5 +1,7 @@
 # 構築と運用
 
+**日本語** | [English](setup.en.md)
+
 [← README に戻る](../README.md)
 
 ## 前提

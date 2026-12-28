@@ -1,5 +1,7 @@
 # 監視
 
+**日本語** | [English](monitoring.en.md)
+
 [← README に戻る](../README.md)
 
 ## Pod 監視の権限

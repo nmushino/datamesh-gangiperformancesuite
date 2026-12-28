@@ -1,5 +1,7 @@
 # テストの実行とレポート
 
+**日本語** | [English](testing.en.md)
+
 [← README に戻る](../README.md)
 
 ## テストの種類

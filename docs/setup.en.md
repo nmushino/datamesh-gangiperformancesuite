@@ -1,0 +1,141 @@
+# Setup and operation
+
+[日本語](setup.md) | **English**
+
+[← Back to README](../README.en.md)
+
+## Requirements
+
+| To do this | You need |
+|---|---|
+| Run locally | Podman |
+| Run on OpenShift | `oc`, and Keycloak for sign-in |
+| Record screen operations into a scenario | Playwright. It is included in the recording browser container (`recorder/`), so nothing to install |
+| Record on your own machine and import a HAR | Node.js and Playwright (`npx playwright codegen --save-har`) |
+
+Playwright is not used while applying load. No browser runs; the recorded HTTP traffic is replayed.
+So rendering and JavaScript execution time cannot be measured. HAR files obtained by other means can also be imported.
+
+## Installation
+
+The same app runs on local Podman and on OpenShift.
+
+| | Podman | OpenShift |
+|---|---|---|
+| Suited to | Building scenarios, small checks, targets only on your machine | Production-like load tests, team use |
+| Sign-in | None (reachable only from your machine). Basic auth with `GANGI_PASSWORD` | Keycloak |
+| App URL | http://localhost:8089 | Route host |
+| Data storage | Volume `gangi-data` | PVC `gangi-data` (1Gi) |
+| Pod monitoring | Register the cluster in "Settings" | Same cluster: just grant permissions. Other clusters: register in "Settings" |
+
+For monitoring permissions, see [Monitoring](monitoring.en.md#pod-monitoring-permissions).
+
+### Podman
+
+All you need is Podman. On macOS, run `podman machine start` first.
+In the cloned repository, run:
+
+```bash
+deploy/podman.sh up
+```
+
+This builds the app, the recording browser and the practice dummy shop, and starts them in one Pod.
+The app is at http://localhost:8089 and the dummy shop at http://localhost:8088. The first run takes a while to pull and build images.
+Use the same command to update. To stop (data is kept):
+
+```bash
+deploy/podman.sh down
+```
+
+| Environment variable | Meaning |
+|---|---|
+| `GANGI_ALLOWED_HOSTS` | Hosts you may load (comma separated). These are fixed and cannot be deleted on screen. Register others on the "Domains" screen |
+| `GANGI_PASSWORD` | Enables Basic auth (user `gangi`) |
+| `GANGI_PORT`, `GANGI_DUMMY_PORT` | Local ports (default 8089 and 8088) |
+| `GANGI_SECRET_<NAME>` | Secret value read by `${secret.name}` in scenarios and connections |
+
+### OpenShift
+
+Log in with `oc` and have a Keycloak ready for sign-in. We recommend a different cluster or node from the target.
+
+**1. Create a project**
+
+```bash
+oc new-project gangi
+```
+
+**2. Create the Keycloak client and Secret**
+
+Create a client `gangi` in Keycloak (confidential, redirect URI `https://<Route host>/*`) and put the connection
+details in the Secret `gangi-oidc`. The app does not start without it. Add `GANGI_OIDC_ROLE` to allow only users with that
+realm role. Add `GANGI_OIDC_CLIENT_ID` if the client has a different name.
+
+```bash
+oc create secret generic gangi-oidc --from-literal=GANGI_OIDC_ISSUER=https://<Keycloak>/realms/<realm> --from-literal=GANGI_OIDC_CLIENT_SECRET='<client secret>'
+```
+
+If scenarios or connections use `${secret.name}`, put the values in the Secret `gangi-scenario` as `GANGI_SECRET_<NAME>` (optional).
+
+**3. Apply the manifests**
+
+Change `GANGI_ALLOWED_HOSTS` in the ConfigMap `gangi` in [`deploy/openshift.yaml`](../deploy/openshift.yaml) for your environment, then apply.
+
+```bash
+oc apply -f deploy/openshift.yaml
+```
+
+**4. Build the images**
+
+The app is built from a temporary copy with the Dockerfile at its root. Build the recording browser too.
+
+```bash
+d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
+```
+
+```bash
+oc start-build gangi-recorder --from-dir=recorder --follow
+```
+
+The Deployment rolls out automatically when the build finishes. Get the app URL with:
+
+```bash
+oc get route gangi -o jsonpath='{.spec.host}'
+```
+
+With quarkusdroneshop-ansible, the `gangi` stage does this setup automatically.
+
+### Running directly for development
+
+With Java 21 and Maven, you can start without containers. Recording screen operations needs the recording browser container.
+
+```bash
+mvn quarkus:dev
+```
+
+Open http://localhost:8089 and choose "Add example" or import a HAR. To create a HAR on your own machine:
+
+```bash
+npx playwright codegen --save-har=order.har http://localhost:8080
+```
+
+Requests can be sent to `GANGI_ALLOWED_HOSTS` (fixed) and to domains registered on the "Domains" screen.
+
+## Practice dummy shop
+
+`deploy/podman.sh up` also starts a practice dummy shop (`dummy/site.js`). Open it at http://localhost:8088 and use
+`http://localhost:8088` as the scenario target URL. On `/admin` you can change processing time, concurrency and failure rate.
+The dummy shop pages are in Japanese.
+
+## Reset
+
+"Reset" at the bottom of "Settings" deletes registrations and results at once. It cannot be undone, so export the scenarios you want to keep first.
+
+- Deleted: domains, scenarios (including carry-over candidates), monitored Pods, disk monitoring, data products, reports (including AI reviews), schedules
+- Kept: monitored clusters, Trino and AI connections, domains given at startup (`GANGI_ALLOWED_HOSTS`)
+- Not available while a test is running
+
+## Display language
+
+Switch with JA / EN in the header. The choice is saved in the browser.
+English strings are the "Japanese → English" pairs in `src/main/resources/META-INF/resources/i18n-en.js`. When you add screen text, add it there too.
+Exported files (HTML / CSV / JUnit) and AI review text remain in Japanese.

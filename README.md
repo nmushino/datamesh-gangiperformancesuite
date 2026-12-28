@@ -2,6 +2,12 @@
   <img src="docs/banner.svg" alt="Gangi Performance Suite。DataMesh基盤で利用できる次世代ロードテストツール" width="100%">
 </p>
 
+<p align="right">
+
+**日本語** | [English](README.en.md)
+
+</p>
+
 仮想ユーザーを段階的（ランダムな幅）に増やし、どこまで耐えられるかをレポートする Quarkus 製の負荷テストツール。
 自分が管理している、または許可を得た環境にだけ使ってください。
 

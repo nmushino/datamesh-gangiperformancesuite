@@ -1,5 +1,7 @@
 # データメッシュ
 
+**日本語** | [English](data-mesh.en.md)
+
 [← README に戻る](../README.md)
 
 ## 拠点・ドメインをまたぐ確認

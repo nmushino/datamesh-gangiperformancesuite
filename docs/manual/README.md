@@ -1,5 +1,7 @@
 # Gangi Performance Suite 操作マニュアル
 
+**日本語** | [English](README.en.md)
+
 [← README に戻る](../../README.md)
 
 画面は、練習用のダミー店と見本のデータで撮ったものです。初めて使う場合は、1 章から順に進めると、
