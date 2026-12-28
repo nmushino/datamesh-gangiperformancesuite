@@ -1031,6 +1031,9 @@ async function test(id) {
       ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}</div>
       <h2 style="margin-top:18px">シンキング時間</h2>
       <label class="check"><input type="checkbox" id="think">シンキング時間を入れる</label>
+      <h2 style="margin-top:18px">画面の表示時間</h2>
+      <label class="check"><input type="checkbox" id="render">画面の表示時間も測る</label>
+      <p class="muted">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行、配置の時間を測ります（recorder コンテナが必要）。参考値で、合否には使いません。注文などの操作は、その回数だけ追加で実行されます。</p>
       <p class="muted">性能テストと耐久テストは入れる、限界テストは入れないが標準です。外すと、応答を受けたらすぐ次を送ります。同じ人数でも負荷が大きく増えます。秒数はシナリオの編集で指定します。</p>
       <h2 style="margin-top:18px">完了時間</h2><div class="grid"><div><label for="mins">所要時間（分、空欄は指定しない）</label><input id="mins" type="number" min="1" max="1440"></div>
       <div><label for="until">または終了時刻</label><input id="until" type="time"></div></div>
@@ -1227,6 +1230,7 @@ async function test(id) {
       lagUrl: c.lag?.url, lagGroup: c.lag?.group, lagMax: c.lag?.maxLag, lagAuth: c.lag?.headers?.Authorization};
     Object.entries(values).forEach(([k, v]) => { if (v != null && $(k)) $(k).value = v; });
     $('think').checked = !!c.thinking;
+    $('render').checked = !!c.render;
     $('auto').checked = !!c.autoStop;
     seed = c.seed;
     $('againNote').hidden = false;
@@ -1315,7 +1319,7 @@ async function test(id) {
     const lag = $('lagUrl').value.trim() ? {url: $('lagUrl').value.trim(), group: $('lagGroup').value,
       maxLag: $('lagMax').value === '' ? null : n('lagMax'), headers: $('lagAuth').value.trim() ? {Authorization: $('lagAuth').value.trim()} : {}} : null;
     await api('/run', {method: 'POST', body: {productIds: [...view.querySelectorAll('.product:checked')].map(c => c.value), settleSeconds: $('settle') ? n('settle') : null, orderIdVar: $('orderVar')?.value, diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lag, scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
-      minIncrement: n('lo'), maxIncrement: n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
+      minIncrement: n('lo'), maxIncrement: n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, render: $('render').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
       maxErrorPercent: n('err'), targetUsers: n('tgt'), autoStop: $('auto').checked, consent: $('consent').checked,
       targetIds: [...view.querySelectorAll('.target:checked')].map(c => c.value),
       mode: mode(), precision: n('prec'), repeats: n('rep'), cooldownSeconds: n('cool'), soakSeconds: n('soak')}});

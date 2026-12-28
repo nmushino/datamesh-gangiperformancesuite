@@ -34,6 +34,10 @@ Then look at the graphs to see how response time and throughput changed as users
 
 When throughput stops growing although users increase, that is the processing limit.
 
+Tests run with "Also measure screen display time" show "Screen display time (reference)".
+
+![Screen display time](images/en/report-render.png)
+
 ### Tabs
 
 | Tab | Contents |

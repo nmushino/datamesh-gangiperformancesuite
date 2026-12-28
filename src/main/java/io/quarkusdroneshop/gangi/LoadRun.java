@@ -74,6 +74,7 @@ public class LoadRun {
     private LagMonitor lag;
     private final List<DiskMonitor> disks = new ArrayList<>();
     private ProductMonitor products;
+    private RenderMonitor render;
     private final java.util.Set<String> orderIds = ConcurrentHashMap.newKeySet();
     private volatile String stageNote;
     private final Map<Integer, Thread> users = new HashMap<>();
@@ -163,6 +164,14 @@ public class LoadRun {
         products = new ProductMonitor(sites, targets);
     }
 
+    void render(Recorder recorder, tools.jackson.databind.ObjectMapper mapper, List<String> allowedHosts) {
+        var measured = new ArrayList<RenderMonitor.Part>();
+        for (int i = 0; i < parts.size(); i++) {
+            measured.add(new RenderMonitor.Part(parts.get(i).scenario(), offsets[i]));
+        }
+        render = new RenderMonitor(recorder, mapper, allowedHosts, measured, stepNames);
+    }
+
     /** 欠落を調べるために、取り出した注文番号を覚える。SQL に入れるので、使える文字を限る。 */
     private void remember(ScenarioClient client) {
         if (products != null && products.needsOrderIds() && orderIds.size() < 5000) {
@@ -195,6 +204,10 @@ public class LoadRun {
             connect.start();
             if (!watchers.isEmpty()) {
                 measureBaseline();
+            }
+            // 負荷をかけ始めてから測る
+            if (render != null) {
+                render.start(() -> target, () -> running);
             }
             if (search == null) {
                 ramp();
@@ -576,12 +589,20 @@ public class LoadRun {
             summaries.add(stepStats.get(i).summary(stepNames.get(i), total)
                     .withGoal(stepGoals() ? goal(i) : null));
         }
+        Model.Render rendered = null;
+        if (render != null) {
+            try {
+                rendered = render.finish();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         var checks = evaluateProducts();
         report = Analysis.report(id, name, baseUrls, startedAt.toString(),
                 (int) ((System.nanoTime() - startNanos) / 1_000_000_000L), config, stopReason,
                 Stats.round(cpuMax), stages, summaries, Thinning.series(series), Map.copyOf(errors), Thinning.monitors(monitor.results()), search == null ? null : search.result(),
                 totalStats.summary("全体", total), Map.copyOf(statuses), scenarioStats(), arrived, watches, lagResult, diskResults, totalPages.sum(),
-                Trends.of(disks, monitor.results(), series), network, checks);
+                Trends.of(disks, monitor.results(), series), network, checks).withRender(rendered);
         http.shutdownNow();
         onFinish.accept(report);
     }

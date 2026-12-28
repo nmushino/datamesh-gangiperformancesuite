@@ -6,6 +6,7 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {chromium} = require('playwright');
 const {replay} = require('./replay');
+const {measure} = require('./measure');
 
 const HOST = process.env.RECORDER_HOST || '127.0.0.1';
 const PORT = Number(process.env.RECORDER_PORT || 8090);
@@ -16,6 +17,7 @@ const MAX_MILLIS = 15 * 60 * 1000;
 
 let session = null;
 let busy = false;
+let measuring = false;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const allowed = (host, list) => list.some(a => a.startsWith('*.') ? host.endsWith(a.slice(1)) : host === a);
@@ -106,6 +108,24 @@ http.createServer(async (req, res) => {
   }
   // 独自ヘッダーが無い更新は受けない（記録中の画面から呼ばれないように）
   if (req.method !== 'POST' || !req.headers['x-recorder']) return send(res, 404, '{}');
+  // 表示時間の測定は、記録や再生とは別の画面を出さないブラウザで行うので、同時に使える
+  if (pathname === '/measure') {
+    if (measuring) return send(res, 409, JSON.stringify({message: '測定中です'}));
+    measuring = true;
+    try {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const {allowedHosts, steps} = JSON.parse(body);
+      const hosts = (allowedHosts || []).map(h => h.trim().toLowerCase());
+      if (!steps.every(step => allowed(new URL(step.url.replace(/\$\{[^}]*}/g, 'x')).hostname, hosts))) throw new Error('許可されていないURLです');
+      send(res, 200, JSON.stringify({steps: await measure({steps, allowed: host => allowed(host, hosts)})}));
+    } catch (e) {
+      send(res, 500, JSON.stringify({message: String(e.message || e).split('\n')[0]}));
+    } finally {
+      measuring = false;
+    }
+    return;
+  }
   if (busy) return send(res, 409, JSON.stringify({message: '処理中です'}));
   busy = true;
   try {

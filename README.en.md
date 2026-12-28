@@ -36,6 +36,7 @@ See [Why we built it](docs/why.en.md) for details.
 | | Narrowing down the limit, repeated measurement, soak check | [Finding the limit](docs/testing.en.md#finding-the-limit) |
 | | Mixed scenarios, finish time, scheduled runs | [Tests](docs/testing.en.md#mixing-scenarios) |
 | Reports | Pass/fail, comfortable user count, likely cause of the limit, CSV / HTML / JUnit | [Tests](docs/testing.en.md) |
+| | Screen display time (reference values including JavaScript and rendering) | [Tests](docs/testing.en.md#screen-display-time) |
 | | Comparison with earlier runs, trends, load generator check, AI review | [Tests](docs/testing.en.md#comparison-and-scheduled-runs) |
 | Monitoring | Pod CPU, memory and restarts across clusters, Quarkus metrics, disks (PVC) | [Monitoring](docs/monitoring.en.md) |
 | Data mesh | Data arrival time, loss and duplicates, data product evaluation with Trino | [Data mesh](docs/data-mesh.en.md) |
@@ -64,7 +65,7 @@ The bell in the header reports test runs, scheduled runs and new reports (per br
 
 ## Limitations
 
-- No browser runs during load, so JavaScript execution and rendering time are not measured.
+- Load is replayed HTTP. JavaScript execution and rendering time are [measured as reference values](docs/testing.en.md#screen-display-time) with one browser user, if you ask for it. They are not used for pass/fail.
 - Load is based on virtual users, so fewer requests are sent when the target slows down. Figures in the degraded range can look better than reality.
 - Metrics other than CPU and memory (such as DB connections), an arrival-rate mode and distributed load generator Pods are not available yet.
 

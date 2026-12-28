@@ -43,6 +43,26 @@ are marked as degraded. "Schedule" on a report runs the same conditions automati
 Schedules run only while Gangi Performance Suite is running; missed times are not run later. Orders and other operations are
 really performed. Reports created by a schedule are marked in the list and in the report heading.
 
+## Screen display time
+
+If you tick "Also measure screen display time" on the test screen, the recording browser (headless) repeatedly performs the
+scenario as one user while load is applied, and measures the following for each step that opens a page (needs the recorder
+container). The report shows medians per step and per user count.
+
+| Item | Meaning |
+|---|---|
+| Response received | Until the HTML has been received |
+| First paint | Until something is first painted (FCP) |
+| Displayed | Until loading has finished and the largest element is painted (the later of load and LCP) |
+| JavaScript execution | Time the browser spent running JavaScript |
+| Style and layout | Time spent computing styles and layout |
+
+- Each run starts with no cache. Images, CSS and JavaScript are loaded.
+- Reference values only, not used for pass/fail. There are few samples, so they vary.
+- Values are affected by the speed and load of the machine running the recorder.
+- Orders and other operations are performed once more for every measurement.
+- Requests that do not open a page (API calls) are not measured.
+
 ## Load generator check
 
 During a test, TCP connect time to the target is measured every 3 seconds. The report summarizes the load generator's CPU,

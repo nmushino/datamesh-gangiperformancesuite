@@ -57,6 +57,6 @@ public final class Analysis {
         passed = passed && productChecks.stream().noneMatch(p -> p.verdict().equals("fail"));
         return new Model.Report(id, name, baseUrl, startedAt, duration, config, passed, stopReason, comfortable,
                 peak == null ? 0 : peak.rps(), peak == null ? 0 : peak.users(), breaking, cpu, stages, steps,
-                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, "", pageViews, trends, network, productChecks);
+                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, "", pageViews, trends, network, productChecks, null);
     }
 }

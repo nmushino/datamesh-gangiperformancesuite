@@ -23,6 +23,12 @@ public class RunService {
     @Inject
     KubeClient kube;
 
+    @Inject
+    Recorder recorder;
+
+    @Inject
+    tools.jackson.databind.ObjectMapper mapper;
+
     @ConfigProperty(name = "gangi.monitor.interval-millis")
     int monitorIntervalMillis;
 
@@ -81,6 +87,10 @@ public class RunService {
             return disk;
         }).toList();
         var trinos = trinos(c);
+        if (c.render()) {
+            // 記録用ブラウザが無ければ、始める前に知らせる
+            recorder.get("/status");
+        }
         var products = c.productIds().stream().map(id -> store.get("products", id, Model.Product.class)).toList();
         run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorIntervalMillis), report -> {
             // ファイル名の順が実行順になるようにする
@@ -95,6 +105,9 @@ public class RunService {
         disks.forEach(run::disk);
         if (!trinos.isEmpty()) {
             run.products(trinos, products);
+        }
+        if (c.render()) {
+            run.render(recorder, mapper, guard.allowed());
         }
         run.start();
         return run;

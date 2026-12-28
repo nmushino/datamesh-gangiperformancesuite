@@ -59,7 +59,9 @@ async function markLink(page, url) {
 }
 
 /* 開いているページに送り先の合うフォームがあれば、人の操作と同じように入力して送信する */
-async function submitForm(page, url, body) {
+async function submitForm(page, url, body, quiet) {
+  // 測定では、見せるための枠も間も入れない
+  const pause = ms => quiet ? null : sleep(ms);
   const forms = page.locator('form');
   for (let i = 0; i < await forms.count(); i++) {
     const form = forms.nth(i);
@@ -72,15 +74,16 @@ async function submitForm(page, url, body) {
       // 隠し項目は、ページが持っている値をそのまま使う
       if (kind === 'hidden') continue;
       // 選ぶ欄は押す操作、文字の欄は枠だけ
-      await mark(field, kind === 'select' || kind === 'checkbox' || kind === 'radio');
+      if (!quiet) await mark(field, kind === 'select' || kind === 'checkbox' || kind === 'radio');
       if (kind === 'select') await field.selectOption(value);
       else if (kind === 'checkbox' || kind === 'radio') await form.locator(`[name=${JSON.stringify(name)}][value=${JSON.stringify(value)}]`).check();
+      else if (quiet) await field.fill(value);
       else { await field.fill(''); await field.pressSequentially(value, {delay: 80}); }
-      await sleep(400);
+      await pause(400);
     }
     const button = form.locator('button:not([type=button]):not([type=reset]), input[type=submit]').first();
-    await mark(button, true);
-    await sleep(1000);
+    if (!quiet) await mark(button, true);
+    await pause(1000);
     const [response] = await Promise.all([page.waitForNavigation(), button.click()]);
     return response;
   }
@@ -116,7 +119,7 @@ function extract(step, body, headers, vars) {
   }
 }
 
-async function runStep(page, step, vars) {
+async function runStep(page, step, vars, quiet = false) {
   const url = new URL(fill(step.url, encodedVars(vars)));
   const headers = Object.fromEntries(Object.entries(step.headers || {}).map(([k, v]) => [k, fill(v, vars)]));
   const type = Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || '';
@@ -124,15 +127,15 @@ async function runStep(page, step, vars) {
   const body = fill(step.body, form ? encodedVars(vars) : vars);
   let response = null;
   if (step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
-    await markLink(page, url);
+    if (!quiet) await markLink(page, url);
     response = await page.goto(url.href);
   } else if (step.method === 'POST' && form) {
-    response = await submitForm(page, url, body || '');
+    response = await submitForm(page, url, body || '', quiet);
   }
   if (response) {
     const first = await firstResponse(response), request = first.request();
     const last = await response.allHeaders();
-    return {status: first.status(), body: await response.text().catch(() => ''), headers: await first.allHeaders(),
+    return {page: true, status: first.status(), body: await response.text().catch(() => ''), headers: await first.allHeaders(),
       html: (last['content-type'] || '').includes('html'), ms: request.timing().responseEnd,
       sent: {url: request.url(), headers: await request.allHeaders(), body: request.postData()}};
   }
@@ -145,8 +148,16 @@ async function runStep(page, step, vars) {
     return {status: r.status, body: text, headers: Object.fromEntries(r.headers), ms: performance.now() - started,
       html: (r.headers.get('content-type') || '').includes('html')};
   }, [url.href, step.method, headers, body]);
-  await banner(page, `${step.method} ${url.pathname} → HTTP ${result.status}`, result.body.slice(0, 600));
+  if (!quiet) await banner(page, `${step.method} ${url.pathname} → HTTP ${result.status}`, result.body.slice(0, 600));
   return {...result, sent: {url: url.href, headers, body}};
+}
+
+/* 応答を判定して、次のステップで使う値を取り出す */
+function judge(step, result, vars) {
+  const expected = (step.expectStatus || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (expected.length ? !expected.includes(String(result.status)) : result.status >= 400) throw new Error('HTTP ' + result.status);
+  if (step.expectText && !result.body.includes(step.expectText)) throw new Error(`応答に「${step.expectText}」がありません`);
+  extract(step, result.body, result.headers, vars);
 }
 
 /* progress は呼び出し元が状態として返す。閉じられたら例外で抜ける */
@@ -166,10 +177,7 @@ async function replay(page, steps, progress, results) {
       row.status = result.status;
       Object.assign(detail, result.sent, {status: result.status, ms: result.ms, html: result.html,
         response: result.body.slice(0, 500001)});
-      const expected = (step.expectStatus || '').split(',').map(s => s.trim()).filter(Boolean);
-      if (expected.length ? !expected.includes(String(result.status)) : result.status >= 400) throw new Error('HTTP ' + result.status);
-      if (step.expectText && !result.body.includes(step.expectText)) throw new Error(`応答に「${step.expectText}」がありません`);
-      extract(step, result.body, result.headers, vars);
+      judge(step, result, vars);
       row.state = '成功';
       detail.ok = true;
       await banner(page, `${i + 1}/${steps.length}　${step.name}　✓ 成功（HTTP ${result.status}）`);
@@ -185,4 +193,4 @@ async function replay(page, steps, progress, results) {
   progress.done = true;
 }
 
-module.exports = {replay};
+module.exports = {replay, runStep, judge};

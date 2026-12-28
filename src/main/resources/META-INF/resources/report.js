@@ -558,6 +558,7 @@ function reportHtml(r, actions = '', base = null) {
       ${scenarioResults(r)}
       ${monitorResults(r)}
       ${trendResults(r)}
+      ${renderResults(r)}
       ${productResults(r)}
       <section><h2>実行の条件</h2>${table(['項目', '内容'], [
         ['開始', esc(new Date(r.startedAt).toLocaleString('ja-JP'))], ['所要時間', total], ['終了理由', esc(r.stopReason)],
@@ -594,6 +595,21 @@ function scenarioResults(r) {
     `<span class="good">${num(s.runs - s.failed)}</span>`, s.failed ? `<span class="bad">${num(s.failed)}</span>` : '0',
     s.runs ? Math.round(1000 * (s.runs - s.failed) / s.runs) / 10 + '%' : '—']))}
     <p class="muted">実行回数は、シナリオを最後まで実行したか、失敗で打ち切った回数です。テスト終了の時点で途中だった分は含みません。</p></section>`;
+}
+
+/* 記録用ブラウザで測った、画面の表示時間。参考値で、合否には使わない */
+function renderResults(r) {
+  const render = r.render;
+  if (!render) return '';
+  const ms = v => v == null ? '—' : `${Math.round(v).toLocaleString()} ms`;
+  const body = render.steps.length
+    ? table(['ステップ', '回数', '応答の受信', '最初の描画', '表示の完了', '表示の完了 p95', 'JavaScript の実行', '配置と描画の計算'], render.steps.map(s =>
+      [esc(s.name), s.samples, ms(s.responseMs), ms(s.fcpMs), `<strong>${ms(s.displayMs)}</strong>`, ms(s.p95DisplayMs), ms(s.scriptMs), ms(s.layoutMs)]))
+      + table(['仮想ユーザー数', '回数', '表示の完了', 'JavaScript の実行'], render.levels.map(l => [l.users, l.samples, ms(l.displayMs), ms(l.scriptMs)]))
+    : '<p class="muted">測定できた画面がありません。</p>';
+  return `<section><h2>画面の表示時間（参考）</h2>
+    <p class="muted">負荷の間に、記録用ブラウザで1人分を ${render.runs} 回動かして測った中央値です（キャッシュの無い状態。失敗 ${render.failedRuns} 回）。合否には使いません。</p>
+    ${render.error ? `<p class="ng">${esc(render.error)}</p>` : ''}${body}</section>`;
 }
 
 /* データプロダクトごとの到達の結果と SLO の判定 */

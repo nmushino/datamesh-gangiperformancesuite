@@ -85,19 +85,20 @@ public final class Model {
     public record RunConfig(String scenarioId, int startUsers, int maxUsers, int minIncrement, int maxIncrement,
             int stepSeconds, long seed, double goalP95Seconds, double maxErrorPercent, int targetUsers,
             boolean autoStop, boolean consent, List<String> targetIds, String mode, Integer precision, Integer repeats,
-            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar, Boolean scheduled) {
+            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar, Boolean scheduled, Boolean render) {
         /** 定期実行かどうかを付け直した条件。画面からの実行は false にする。 */
         RunConfig startedBySchedule(boolean value) {
-            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, watchIds, baselineSeconds, lag, diskIds, productIds, settleSeconds, orderIdVar, value);
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, watchIds, baselineSeconds, lag, diskIds, productIds, settleSeconds, orderIdVar, value, render);
         }
 
         /** データメッシュ向けの確認を外した条件。 */
         RunConfig withoutDataMesh() {
-            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar, scheduled);
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar, scheduled, render);
         }
 
         public RunConfig {
             scheduled = scheduled != null && scheduled;
+            render = render != null && render;
             productIds = productIds == null ? List.of() : productIds;
             settleSeconds = settleSeconds == null ? 60 : settleSeconds;
             orderIdVar = orderIdVar == null || orderIdVar.isBlank() ? "orderId" : orderIdVar.strip();
@@ -270,17 +271,36 @@ public final class Model {
             List<ProductStat> products, boolean degraded) {
     }
 
+    /** 画面の表示にかかった時間（ミリ秒）。値は中央値。合否には使わない。 */
+    public record RenderStep(String name, long samples, double responseMs, Double fcpMs, double displayMs,
+            double p95DisplayMs, double scriptMs, double layoutMs) {
+    }
+
+    /** 測り始めたときの人数ごとの表示時間。 */
+    public record RenderLevel(int users, long samples, double displayMs, double scriptMs) {
+    }
+
+    public record Render(long runs, long failedRuns, List<RenderStep> steps, List<RenderLevel> levels, String error) {
+    }
+
     public record Report(String id, String scenarioName, String baseUrl, String startedAt, int durationSeconds,
             RunConfig config, boolean passed, String stopReason, int comfortableUsers, double peakRps,
             int peakRpsUsers, int breakUsers, double generatorCpuPercent, List<Stage> stages,
             List<StepStat> steps, List<Point> series, Map<String, Long> errors, List<Monitoring.Result> monitors,
             String cause, LimitSearch.Result limit, StepStat total, Map<String, Long> statuses, List<ScenarioStat> scenarios, List<ProductStat> products, List<WatchStat> watches, LagResult lag, List<DiskResult> disks, String title, Long pageViews, List<Trend> trends,
-            Network network, List<ProductCheck> productChecks) {
+            Network network, List<ProductCheck> productChecks, Render render) {
         /** 画面で付けた名前。空ならシナリオ名を表示する。 */
         Report withTitle(String name) {
             return new Report(id, scenarioName, baseUrl, startedAt, durationSeconds, config, passed, stopReason,
                     comfortableUsers, peakRps, peakRpsUsers, breakUsers, generatorCpuPercent, stages, steps, series,
-                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, name, pageViews, trends, network, productChecks);
+                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, name, pageViews, trends, network, productChecks, render);
+        }
+
+        /** 画面の表示時間を足したもの。測らなかったテストは null。 */
+        Report withRender(Render value) {
+            return new Report(id, scenarioName, baseUrl, startedAt, durationSeconds, config, passed, stopReason,
+                    comfortableUsers, peakRps, peakRpsUsers, breakUsers, generatorCpuPercent, stages, steps, series,
+                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, title, pageViews, trends, network, productChecks, value);
         }
 
         public Report {
