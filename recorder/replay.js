@@ -27,6 +27,37 @@ async function banner(page, title, detail = '') {
   }, [title, detail]).catch(() => {});
 }
 
+/* 操作する場所を赤い枠で囲む。click なら、押す位置に丸も出す。画面の操作の邪魔はしない */
+async function mark(target, click = false) {
+  await target.scrollIntoViewIfNeeded().catch(() => {});
+  await target.evaluate((element, click) => {
+    document.querySelectorAll('[data-gangi-mark]').forEach(e => e.remove());
+    const r = element.getBoundingClientRect();
+    const add = style => {
+      const box = document.createElement('div');
+      box.dataset.gangiMark = '';
+      Object.assign(box.style, {position: 'fixed', boxSizing: 'border-box', pointerEvents: 'none', zIndex: '2147483646', ...style});
+      document.documentElement.append(box);
+    };
+    add({left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px',
+      border: '4px solid #e11d48', borderRadius: '8px', boxShadow: '0 0 0 5px rgba(225,29,72,.25)'});
+    if (click) {
+      add({left: r.left + r.width / 2 - 14 + 'px', top: r.top + r.height / 2 - 14 + 'px', width: '28px', height: '28px',
+        border: '3px solid #e11d48', borderRadius: '50%', background: 'rgba(225,29,72,.35)'});
+    }
+  }, click).catch(() => {});
+}
+
+/* 開いているページに同じ行き先のリンクがあれば、押す場所として示す。通信は、記録どおりに開いて送る */
+async function markLink(page, url) {
+  const links = page.locator('a[href]');
+  const index = await links.evaluateAll((list, href) => list.findIndex(a => a.href === href && a.getClientRects().length), url.href)
+    .catch(() => -1);
+  if (index < 0) return;
+  await mark(links.nth(index), true);
+  await sleep(1000);
+}
+
 /* 開いているページに送り先の合うフォームがあれば、人の操作と同じように入力して送信する */
 async function submitForm(page, url, body) {
   const forms = page.locator('form');
@@ -40,16 +71,16 @@ async function submitForm(page, url, body) {
       const kind = await field.evaluate(e => e.tagName === 'SELECT' ? 'select' : e.type);
       // 隠し項目は、ページが持っている値をそのまま使う
       if (kind === 'hidden') continue;
-      await field.scrollIntoViewIfNeeded();
-      await field.evaluate(e => e.style.outline = '3px solid #c2510c');
+      // 選ぶ欄は押す操作、文字の欄は枠だけ
+      await mark(field, kind === 'select' || kind === 'checkbox' || kind === 'radio');
       if (kind === 'select') await field.selectOption(value);
       else if (kind === 'checkbox' || kind === 'radio') await form.locator(`[name=${JSON.stringify(name)}][value=${JSON.stringify(value)}]`).check();
       else { await field.fill(''); await field.pressSequentially(value, {delay: 80}); }
       await sleep(400);
     }
     const button = form.locator('button:not([type=button]):not([type=reset]), input[type=submit]').first();
-    await button.evaluate(e => e.style.outline = '3px solid #c2510c');
-    await sleep(600);
+    await mark(button, true);
+    await sleep(1000);
     const [response] = await Promise.all([page.waitForNavigation(), button.click()]);
     return response;
   }
@@ -93,6 +124,7 @@ async function runStep(page, step, vars) {
   const body = fill(step.body, form ? encodedVars(vars) : vars);
   let response = null;
   if (step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
+    await markLink(page, url);
     response = await page.goto(url.href);
   } else if (step.method === 'POST' && form) {
     response = await submitForm(page, url, body || '');
