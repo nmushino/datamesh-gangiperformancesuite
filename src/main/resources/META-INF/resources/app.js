@@ -619,7 +619,7 @@ async function edit(id) {
 /* ---- 監視Pod ---- */
 
 async function pods() {
-  const [clusters, targets, disks] = await Promise.all([api('/clusters'), api('/targets'), api('/disks')]);
+  const [clusters, targets, disks, trino, products] = await Promise.all([api('/clusters'), api('/targets'), api('/disks'), api('/trino'), api('/products')]);
   view.innerHTML = `<div><h1>監視Pod</h1><div class="muted">テスト中に CPU、メモリ、ディスクを記録する対象を登録します</div></div>
   <div class="cols"><section><h2>対象を登録する</h2><div class="grid">
     <div><label for="cl">クラスタ</label><select id="cl">${clusters.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -644,7 +644,39 @@ async function pods() {
       <div><label for="dauth">認証ヘッダー</label><input id="dauth" placeholder="Bearer \${secret.prometheus}"></div></div>
     <div class="actions"><button type="button" id="dcheck">接続を確認</button><button type="button" class="primary" id="dadd">登録する</button><span id="dfound" class="muted" role="status"></span></div>
     ${disks.length ? table(['表示名', 'URL', 'プロジェクト / PVC', '上限', '操作'], disks.map(d => [esc(d.name), esc(d.url), `${esc(d.namespace)} / ${esc(d.claim || '全部')}`,
-      d.maxUsedPercent == null ? '—' : d.maxUsedPercent + '%', `<a href="#" data-disk="${d.id}">削除</a>`])) : ''}</section>`;
+      d.maxUsedPercent == null ? '—' : d.maxUsedPercent + '%', `<a href="#" data-disk="${d.id}">削除</a>`])) : ''}</section>
+  <section><h2>データプロダクトの評価（Trino）</h2>
+    <p class="muted">負荷の間と後に、データプロダクトの表を読んで評価します。URL のホストは「ドメイン登録」が必要です。認証ヘッダーの秘密の値は <code>\${secret.名前}</code> で指定します。表の時刻は UTC とみなします。</p>
+    <div class="grid cols3"><div><label for="turl">Trino の URL</label><input id="turl" value="${esc(trino.url)}" placeholder="https://trino.example.com"></div>
+      <div><label for="tuser">ユーザー名</label><input id="tuser" value="${esc(trino.user)}"></div>
+      <div><label for="tauth">認証ヘッダー（不要なら空欄）</label><input id="tauth" value="${esc(trino.authorization)}" placeholder="Bearer \${secret.trino}"></div></div>
+    <div class="actions"><button type="button" id="tcheck">接続を確認</button><button type="button" class="primary" id="tsave">保存</button><span id="tfound" class="muted" role="status"></span></div>
+    <label for="pfile">定義ファイル（JSON）から登録する</label><input id="pfile" type="file" accept=".json,application/json">
+    ${products.length ? table(['データプロダクト', '表', '遅れの基準', '操作'], products.map(p => [esc(p.name), esc(p.table), p.maxDelaySeconds + '秒', `<a href="#" data-product="${p.id}">削除</a>`])) : '<p class="muted">まだありません。</p>'}</section>`;
+  const trinoForm = () => ({url: $('turl').value.trim(), user: $('tuser').value.trim(), authorization: $('tauth').value.trim()});
+  $('tcheck').onclick = guard(async () => {
+    $('tfound').textContent = '確認中…';
+    try {
+      await api('/trino/check', {method: 'POST', body: trinoForm()});
+      $('tfound').textContent = '接続できました。';
+    } catch (e) { $('tfound').textContent = ''; throw e; }
+  });
+  $('tsave').onclick = guard(async () => { await api('/trino', {method: 'PUT', body: trinoForm()}); $('tfound').textContent = '保存しました。'; });
+  $('pfile').onchange = guard(async () => {
+    const file = $('pfile').files[0];
+    if (!file) return;
+    let body;
+    try { body = JSON.parse(await file.text()); } catch { throw new Error('JSON として読めません'); }
+    const r = await api('/products/import', {method: 'POST', body});
+    await pods();
+    $('tfound').textContent = `${r.added}件を登録しました。Trino の表でない ${r.skipped}件は対象外です。`;
+  });
+  view.querySelectorAll('[data-product]').forEach(a => a.onclick = guard(async e => {
+    e.preventDefault();
+    if (!confirm('このデータプロダクトの登録を削除しますか？')) return;
+    await api('/products/' + a.dataset.product, {method: 'DELETE'});
+    await pods();
+  }));
   const diskForm = () => ({name: $('dnm').value.trim(), url: $('durl').value.trim(), namespace: $('dns').value.trim(), claim: $('dpvc').value.trim(),
     authorization: $('dauth').value.trim(), maxUsedPercent: $('dmax').value === '' ? null : Number($('dmax').value)});
   $('dcheck').onclick = guard(async () => {
@@ -740,8 +772,8 @@ async function schedules(reportId) {
 
 /* ---- 設定 ---- */
 async function settings() {
-  const [list, ai, ...saved] = await Promise.all(['/clusters/registered', '/ai', '/hosts', '/scenarios', '/targets', '/disks', '/reports', '/schedules'].map(p => api(p)));
-  const [hosts, scenarioList, targets, disks, reportList, scheduleList] = saved;
+  const [list, ai, ...saved] = await Promise.all(['/clusters/registered', '/ai', '/hosts', '/scenarios', '/targets', '/disks', '/reports', '/schedules', '/products'].map(p => api(p)));
+  const [hosts, scenarioList, targets, disks, reportList, scheduleList, products] = saved;
   view.innerHTML = `<div><h1>設定</h1><div class="muted">Pod を監視するクラスタを登録します。対象のドメインは<a href="#domains">ドメイン登録</a>で登録します。</div></div>
   <div><h2 style="margin:0 0 4px">監視するクラスタ</h2><div class="muted">このアプリが動くクラスタは登録不要です。</div></div>
   <div class="cols"><section><h2>クラスタを登録する</h2>
@@ -771,13 +803,13 @@ async function settings() {
   <section><h2>初期化</h2>
     <p class="muted">次の登録と結果をすべて消します。元に戻せません。残したいシナリオは、先に「シナリオ作成」で書き出してください。</p>
     ${table(['消すもの', '件数'], [['ドメイン', hosts.filter(h => !h.fixed).length], ['シナリオ', scenarioList.length], ['監視Pod', targets.length],
-      ['ディスク監視', disks.length], ['レポート', reportList.length], ['定期実行', scheduleList.length]])}
-    <p class="muted">監視するクラスタと AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
+      ['ディスク監視', disks.length], ['データプロダクト', products.length], ['レポート', reportList.length], ['定期実行', scheduleList.length]])}
+    <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
     <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
     <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
   $('resetOk').onchange = () => { $('reset').disabled = !$('resetOk').checked; };
   $('reset').onclick = guard(async () => {
-    if (!confirm('ドメイン、シナリオ、監視Pod、ディスク監視、レポート、定期実行をすべて消します。元に戻せません。よろしいですか？')) return;
+    if (!confirm('ドメイン、シナリオ、監視Pod、ディスク監視、データプロダクト、レポート、定期実行をすべて消します。元に戻せません。よろしいですか？')) return;
     await api('/reset', {method: 'POST', body: {confirm: true}});
     bellForget();
     await settings();
@@ -854,7 +886,7 @@ function planChart(levels, step, extra) {
 
 async function test(id) {
   const [list, targets] = await Promise.all([api('/scenarios'), api('/targets')]);
-  const [disks, hosts] = await Promise.all([api('/disks'), api('/hosts')]);
+  const [disks, hosts, products] = await Promise.all([api('/disks'), api('/hosts'), api('/products')]);
   if (!list.length) { view.innerHTML = '<section>先に<a href="#scenarios">シナリオ</a>を登録してください。</section>'; return; }
   const num = (label, key, value, step = 1) => `<div><label for="${key}">${label}</label><input id="${key}" type="number" min="0" step="${step}" value="${value}"></div>`;
   // ドメインはカテゴリとして見出しにする（登録したドメインの表示名を添える）
@@ -908,6 +940,11 @@ async function test(id) {
         <div><label for="lagGroup">グループ名の一部（空欄は全部）</label><input id="lagGroup"></div>
         <div><label for="lagMax">ラグの上限（件、空欄は判定しない）</label><input id="lagMax" type="number" min="0"></div></div>
       <label for="lagAuth">認証ヘッダー（必要な場合。値は \${secret.名前} で指定）</label><input id="lagAuth" placeholder="Bearer \${secret.prometheus}"></section>
+    <section><h2>データプロダクトの評価（任意）</h2>
+      ${products.length ? products.map(p => `<label class="check"><input type="checkbox" class="product" value="${p.id}">${esc(p.name)}</label>`).join('')
+        + `<label class="check"><input type="checkbox" id="allProducts">すべて選ぶ</label>
+      <div class="grid">${num('負荷の後、反映を待つ時間（秒）', 'settle', 60)}<div><label for="orderVar">注文番号の「取り出す値」の名前</label><input id="orderVar" value="orderId"></div></div>`
+        : '<p class="muted">登録がありません。「監視Pod」で定義ファイルから登録します。</p>'}</section>
     <section><h2>合格基準</h2><div class="grid"><div><label for="pct">応答時間の基準</label><select id="pct"><option value="95">p95（95%がこの時間内）</option><option value="90">p90（90%がこの時間内）</option></select></div>${num('応答時間（秒以内）', 'goal', 1, 0.1)}${num('エラー率（%未満）', 'err', 1, 0.1)}${num('目標人数（人以上）', 'tgt', 50)}</div>
       <label class="check"><input type="checkbox" id="auto" checked>エラー率が10%を超えたら自動で停止する</label></section>
     <section><h2>監視するPod</h2>${targets.map(t => `<label class="check"><input type="checkbox" class="target" value="${t.id}" checked>${esc(t.name)}（${roles[t.role]}、${esc(t.namespace)}）</label>`).join('')
@@ -1077,6 +1114,7 @@ async function test(id) {
     preview();
   });
   $('reroll').onclick = () => { seed = Math.floor(Math.random() * 1e9); preview(); };
+  if ($('allProducts')) $('allProducts').onchange = () => view.querySelectorAll('.product').forEach(c => { c.checked = $('allProducts').checked; });
   $('go').onclick = guard(async () => {
     // 終了時刻の指定は、開始を押した時点からの長さにする
     await preview();
@@ -1089,7 +1127,7 @@ async function test(id) {
     if (watchIds.some(w => ids.includes(w))) throw new Error('影響を見るシナリオは、負荷をかけるシナリオと別のものを選んでください');
     const lag = $('lagUrl').value.trim() ? {url: $('lagUrl').value.trim(), group: $('lagGroup').value,
       maxLag: $('lagMax').value === '' ? null : n('lagMax'), headers: $('lagAuth').value.trim() ? {Authorization: $('lagAuth').value.trim()} : {}} : null;
-    await api('/run', {method: 'POST', body: {diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lag, scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
+    await api('/run', {method: 'POST', body: {productIds: [...view.querySelectorAll('.product:checked')].map(c => c.value), settleSeconds: $('settle') ? n('settle') : null, orderIdVar: $('orderVar')?.value, diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lag, scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
       minIncrement: n('lo'), maxIncrement: n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
       maxErrorPercent: n('err'), targetUsers: n('tgt'), autoStop: $('auto').checked, consent: $('consent').checked,
       targetIds: [...view.querySelectorAll('.target:checked')].map(c => c.value),

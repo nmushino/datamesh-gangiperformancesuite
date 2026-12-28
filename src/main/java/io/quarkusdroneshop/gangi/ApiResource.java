@@ -656,6 +656,105 @@ public class ApiResource {
         guard.checkBase(d.url().strip());
     }
 
+    @GET
+    @Path("/trino")
+    public Model.Trino trino() {
+        return store.list("trino", Model.Trino.class).stream().findFirst().orElse(new Model.Trino("", "", ""));
+    }
+
+    @PUT
+    @Path("/trino")
+    public Model.Trino saveTrino(Model.Trino config) {
+        if (config.url().isEmpty()) {
+            store.delete("trino", "default");
+            return config;
+        }
+        checkTrino(config);
+        store.put("trino", "default", config);
+        return config;
+    }
+
+    @POST
+    @Path("/trino/check")
+    public void checkTrinoAccess(Model.Trino config) throws InterruptedException {
+        checkTrino(config);
+        try (var http = ScenarioClient.newHttpClient()) {
+            new TrinoClient(http, config).query("SELECT 1");
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("Trino に問い合わせできません: " + e.getMessage());
+        }
+    }
+
+    private void checkTrino(Model.Trino config) {
+        RunService.requireSecretName(config.authorization());
+        guard.checkBase(config.url());
+    }
+
+    @GET
+    @Path("/products")
+    public List<Model.Product> products() {
+        return store.list("products", Model.Product.class).stream()
+                .sorted(Comparator.comparing(Model.Product::name)).toList();
+    }
+
+    public record ImportedProducts(int added, int skipped) {
+    }
+
+    /** 定義ファイルから登録する。Trino の表でないものは数えるだけ。同じ名前は上書き。 */
+    @POST
+    @Path("/products/import")
+    public ImportedProducts importProducts(JsonNode file) {
+        var products = new ArrayList<Model.Product>();
+        int skipped = 0;
+        for (var p : file.path("products")) {
+            if (!p.path("source").path("type").asString("").equals("trino")) {
+                skipped++;
+                continue;
+            }
+            var name = p.path("name").asString("");
+            var product = new Model.Product(
+                    UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString(), name,
+                    p.path("source").path("table").asString(""), p.path("timeColumn").asString(""),
+                    strings(p.path("keyColumns")), strings(p.path("columns")),
+                    p.path("loadEffect").asString("increase"), p.path("orderIdColumn").asString(""),
+                    p.path("maxDelaySeconds").asInt(120));
+            checkProduct(product);
+            products.add(product);
+        }
+        if (products.isEmpty()) {
+            throw new IllegalArgumentException("Trino の表を指定したデータプロダクトがありません");
+        }
+        // すべて確かめてから保存する
+        products.forEach(p -> store.put("products", p.id(), p));
+        return new ImportedProducts(products.size(), skipped);
+    }
+
+    private static List<String> strings(JsonNode array) {
+        var out = new ArrayList<String>();
+        array.forEach(n -> out.add(n.asString("")));
+        return out;
+    }
+
+    /** 表と列の名前は SQL に入れるので、使える文字を限る。 */
+    private static void checkProduct(Model.Product p) {
+        var column = "[a-z_][a-z0-9_]*";
+        var columns = new ArrayList<>(p.columns());
+        columns.addAll(p.keyColumns());
+        java.util.stream.Stream.of(p.timeColumn(), p.orderIdColumn()).filter(c -> !c.isEmpty())
+                .forEach(columns::add);
+        if (!p.name().matches("[A-Za-z0-9._-]{1,80}") || !p.table().matches(column + "(\\." + column + "){0,2}")
+                || columns.stream().anyMatch(c -> !c.matches(column))
+                || !List.of("increase", "sometimes", "none").contains(p.loadEffect()) || p.maxDelaySeconds() < 1) {
+            throw new IllegalArgumentException("データプロダクトの定義が正しくありません: " + p.name());
+        }
+    }
+
+    @DELETE
+    @Path("/products/{id}")
+    public void removeProduct(@PathParam("id") String id) {
+        store.delete("products", id);
+    }
+
     public record CatalogRequest(String url, boolean send) {
     }
 

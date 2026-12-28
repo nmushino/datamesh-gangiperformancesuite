@@ -481,6 +481,7 @@ function reportHtml(r, actions = '', base = null) {
     ${actions ? `<div class="actions" style="margin:0">${actions}</div>` : ''}
     ${worse ? `<div class="alert">▼ 比較対象より悪化した項目が ${worse}件あります。「比較」を確認してください。</div>` : ''}
     ${(r.products || []).some(p => !p.passed) ? '<div class="alert">▲ データの到達目標（SLO）を満たしていません。「サマリー」を確認してください。</div>' : ''}
+    ${(r.productChecks || []).some(p => p.verdict === 'fail') ? '<div class="alert">▲ 不合格のデータプロダクトがあります。「サマリー」を確認してください。</div>' : ''}
     ${(r.watches || []).some(w => w.degraded) ? '<div class="alert">▲ 他ドメインに影響が出ています。「サマリー」を確認してください。</div>' : ''}
     ${r.lag && !r.lag.passed ? '<div class="alert">▲ コンシューマーラグが上限を超えたか、取得できませんでした。</div>' : ''}
     ${(r.disks || []).some(d => !d.passed) ? '<div class="alert">▲ ディスクの使用率が上限を超えたか、取得できませんでした。</div>' : ''}
@@ -505,6 +506,7 @@ function reportHtml(r, actions = '', base = null) {
       ${networkCheck(r)}
       ${lagResults(r)}
       ${watchResults(r)}
+      ${productChecks(r)}
       ${diskResults(r)}
       ${loadCharts(points, {goal: c.goalP95Seconds, pk, pn, requests, failed, pageViews: r.pageViews, runs: (r.scenarios || []).reduce((n, s) => n + s.runs, 0)})}
       ${scenarioResults(r)}
@@ -616,6 +618,22 @@ function lagResults(r) {
     ${table(['グループ', 'トピック', '開始', '最大', '終了時', '判定'], l.stats.map(s => [esc(s.group), esc(s.topic), num(s.first), num(s.max), num(s.last),
       l.maxLag == null ? '—' : s.max <= l.maxLag ? '<span class="good">上限内</span>' : `<span class="bad">▲ 上限 ${num(l.maxLag)} を超過</span>`]))}`
     : `<p class="ng">ラグを取得できませんでした。${esc(l.error || '')}</p>`}</section>`;
+}
+
+/* データプロダクトの表を読んで評価した結果（Trino） */
+function productChecks(r) {
+  const list = r.productChecks || [];
+  if (!list.length) return '';
+  const count = v => list.filter(p => p.verdict === v).length;
+  const badge = {pass: '<span class="st st-ok">✓ 合格</span>', fail: '<span class="st st-ng">✕ 不合格</span>', unknown: '<span class="st st-other">評価できない</span>'};
+  const n = v => v == null ? '—' : num(v);
+  return `<section style="margin-top:24px"><h2>データプロダクトの評価</h2>
+    <p>${list.length}個中、合格 ${count('pass')}個、不合格 ${count('fail')}個、評価できない ${count('unknown')}個</p>
+    ${table(['データプロダクト', '判定', '増えた件数', '遅れの最大 / 基準', '重複', '欠落 / 送った注文', '理由'], list.map(p => [
+      `${esc(p.name)}<div class="muted">${esc(p.table)}</div>`, badge[p.verdict], n(p.rows),
+      p.delaySeconds == null ? '—' : `${p.delaySeconds}秒 / ${p.maxDelaySeconds}秒`, n(p.duplicates),
+      p.lost == null ? '—' : `${num(p.lost)} / ${num(p.sent)}`, esc(p.note || '')]))}
+    <p class="muted">件数と重複は、テストを始めてからの行が対象です。テスト以外の書き込みも含まれます。遅れは、負荷の間に一番新しい行が何秒前だったかの最大です。</p></section>`;
 }
 
 /* PVC の使用率と、ディスクの読み書き量（Prometheus） */

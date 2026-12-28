@@ -1,0 +1,124 @@
+package io.quarkusdroneshop.gangi;
+
+import static io.quarkusdroneshop.gangi.GangiTest.api;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import org.junit.jupiter.api.Test;
+
+import com.sun.net.httpserver.HttpServer;
+
+import io.quarkus.test.junit.QuarkusTest;
+
+/** 偽の Trino を相手に、データプロダクトの判定を確かめる。 */
+@QuarkusTest
+class ProductTest {
+    private static final ConcurrentLinkedQueue<String> QUERIES = new ConcurrentLinkedQueue<>();
+
+    /** 最初の応答は nextUri を返し、続きで結果を返す。 */
+    private static HttpServer trino() throws IOException {
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        var pending = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        server.createContext("/", exchange -> {
+            var path = exchange.getRequestURI().getPath();
+            String body;
+            if (path.equals("/v1/statement")) {
+                var sql = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                QUERIES.add(sql);
+                var id = String.valueOf(System.nanoTime());
+                pending.put(id, sql);
+                // 別のホストを返しても、登録した接続先へ続きを問い合わせる
+                body = "{\"nextUri\":\"http://elsewhere.invalid/v1/next/" + id + "\"}";
+            } else if (path.equals("/shop/order")) {
+                body = "order=A-1";
+            } else {
+                var sql = pending.remove(path.substring(path.lastIndexOf('/') + 1));
+                if (sql.contains("broken")) {
+                    body = "{\"error\":{\"message\":\"Table does not exist\"}}";
+                } else if (sql.startsWith("SHOW COLUMNS")) {
+                    body = "{\"data\":[[\"id\"],[\"order_id\"],[\"at\"]]}";
+                } else if (sql.contains("HAVING")) {
+                    body = "{\"data\":[[" + (sql.contains("dup") ? 2 : 0) + "]]}";
+                } else if (sql.contains("date_diff")) {
+                    body = "{\"data\":[[3]]}";
+                } else if (sql.contains("count(DISTINCT")) {
+                    body = "{\"data\":[[" + (sql.contains("'A-1'") ? 1 : 0) + "]]}";
+                } else {
+                    body = "{\"data\":[[" + (sql.contains("empty") ? 0 : 5) + "]]}";
+                }
+            }
+            var bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        return server;
+    }
+
+    private static Map<String, Object> product(String name, String table, String effect) {
+        return Map.of("name", name, "source", Map.of("type", "trino", "table", table), "timeColumn", "at",
+                "keyColumns", List.of("id"), "columns", List.of("id", "at"), "loadEffect", effect,
+                "orderIdColumn", name.equals("good") ? "order_id" : "");
+    }
+
+    @Test
+    void evaluate() throws Exception {
+        var server = trino();
+        var url = "http://localhost:" + server.getAddress().getPort();
+        try {
+            api().body(Map.of("url", url, "user", "", "authorization", "")).put("/api/trino").then().statusCode(200);
+            // SQL に入れられない名前は受け付けない
+            api().body(Map.of("products", List.of(product("bad", "t; DROP TABLE x", "increase"))))
+                    .post("/api/products/import").then().statusCode(400);
+            var imported = api().body(Map.of("products", List.of(product("good", "s.good", "increase"),
+                    product("dup", "s.dup", "increase"), product("empty", "s.empty", "increase"),
+                    product("rare", "s.empty_rare", "sometimes"), product("broken", "s.broken", "increase"),
+                    Map.of("name", "kafka-only", "source", Map.of("type", "kafka-offset", "topic", "t")))))
+                    .post("/api/products/import").then().statusCode(200).extract().jsonPath();
+            assertEquals(5, imported.getInt("added"));
+            assertEquals(1, imported.getInt("skipped"));
+            var ids = api().get("/api/products").then().extract().jsonPath().getList("id", String.class);
+
+            var scenario = api().body(Map.of("name", "order", "baseUrl", url, "csv", "", "steps",
+                    List.of(Map.of("name", "order", "method", "GET", "path", "/shop/order", "extracts",
+                            List.of(Map.of("name", "orderId", "type", "regex", "expr", "order=(\\S+)"))))))
+                    .post("/api/scenarios").then().statusCode(200).extract().jsonPath().getString("id");
+            var config = new java.util.HashMap<String, Object>(Map.of("scenarioId", scenario, "startUsers", 1,
+                    "maxUsers", 1, "minIncrement", 1, "maxIncrement", 1, "stepSeconds", 1, "consent", true,
+                    "goalP95Seconds", 5, "maxErrorPercent", 50, "targetUsers", 1));
+            config.put("seed", 1);
+            config.put("autoStop", false);
+            config.put("productIds", ids);
+            config.put("settleSeconds", 0);
+            var run = api().body(config).post("/api/run").then().statusCode(200).extract().jsonPath().getString("id");
+            for (int i = 0; i < 100 && !api().get("/api/run").jsonPath().getBoolean("finished"); i++) {
+                Thread.sleep(200);
+            }
+
+            var report = api().get("/api/reports/" + run).then().statusCode(200).extract().jsonPath();
+            var verdicts = new java.util.HashMap<String, String>();
+            for (var name : List.of("good", "dup", "empty", "rare", "broken")) {
+                verdicts.put(name, report.getString("productChecks.find { it.name == '" + name + "' }.verdict"));
+            }
+            assertEquals(Map.of("good", "pass", "dup", "fail", "empty", "fail", "rare", "unknown", "broken",
+                    "unknown"), verdicts);
+            assertEquals(3, report.getInt("productChecks.find { it.name == 'good' }.delaySeconds"));
+            assertEquals(0, report.getInt("productChecks.find { it.name == 'good' }.lost"));
+            assertFalse(report.getBoolean("passed"));
+            assertTrue(QUERIES.stream().anyMatch(q -> q.contains("IN ('A-1')")));
+            api().get("/api/reports/" + run + "/export?format=html").then().statusCode(200);
+            api().delete("/api/reports/" + run).then().statusCode(204);
+        } finally {
+            server.stop(0);
+        }
+    }
+}

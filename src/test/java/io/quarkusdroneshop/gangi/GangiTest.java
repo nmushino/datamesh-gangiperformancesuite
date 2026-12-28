@@ -287,9 +287,9 @@ class GangiTest {
     @Test
     void runsScheduleOnceAtTheChosenTime() {
         var config = new Model.RunConfig("no-such-scenario", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         var base = new Model.Report("x", "n", "http://localhost", "2026-01-01T00:00:00Z", 1, config, true, "", 1, 1, 1, 0,
-                0, List.of(), List.of(), List.of(), Map.of(), null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                0, List.of(), List.of(), List.of(), Map.of(), null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         assertThrows(IllegalArgumentException.class, () -> schedules.create(base, List.of(1), "09:00", "UTC", false));
         assertThrows(IllegalArgumentException.class, () -> schedules.create(base, List.of(8), "09:00", "UTC", true));
         // 2026-01-05 は月曜。東京の 09:00 は UTC の 00:00

@@ -22,7 +22,7 @@ public final class Analysis {
             List<Model.WatchStat> watches, Model.LagResult lag,
             List<Model.DiskResult> disks,
             long pageViews, List<Model.Trend> trends,
-            Model.Network network) {
+            Model.Network network, List<Model.ProductCheck> productChecks) {
         var sorted = stages.stream().sorted(Comparator.comparingInt(Model.Stage::users)).toList();
         int comfortable = 0;
         for (var s : sorted) {
@@ -53,8 +53,10 @@ public final class Analysis {
         boolean limitReached = sorted.stream().anyMatch(s -> !s.ok())
                 || (peak != null && peak.users() < tested * 0.8);
         var cause = monitors.isEmpty() ? null : Monitoring.cause(limitReached, monitors);
+        // 評価できないものは不合格にしない
+        passed = passed && productChecks.stream().noneMatch(p -> p.verdict().equals("fail"));
         return new Model.Report(id, name, baseUrl, startedAt, duration, config, passed, stopReason, comfortable,
                 peak == null ? 0 : peak.rps(), peak == null ? 0 : peak.users(), breaking, cpu, stages, steps,
-                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, "", pageViews, trends, network);
+                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, "", pageViews, trends, network, productChecks);
     }
 }

@@ -100,6 +100,11 @@ final class ScenarioClient {
         }
     }
 
+    /** 今の値。無ければ null。 */
+    String var(String name) {
+        return vars.get(name);
+    }
+
     /** 到達確認の問い合わせを、今の値を差し込んで作る。 */
     ArrivalTracker.Check arrivalCheck(Model.Arrival a, long sent) {
         var probes = new java.util.ArrayList<ArrivalTracker.Probe>();

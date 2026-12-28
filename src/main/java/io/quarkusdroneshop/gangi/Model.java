@@ -73,8 +73,11 @@ public final class Model {
     public record RunConfig(String scenarioId, int startUsers, int maxUsers, int minIncrement, int maxIncrement,
             int stepSeconds, long seed, double goalP95Seconds, double maxErrorPercent, int targetUsers,
             boolean autoStop, boolean consent, List<String> targetIds, String mode, Integer precision, Integer repeats,
-            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds) {
+            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar) {
         public RunConfig {
+            productIds = productIds == null ? List.of() : productIds;
+            settleSeconds = settleSeconds == null ? 60 : settleSeconds;
+            orderIdVar = orderIdVar == null || orderIdVar.isBlank() ? "orderId" : orderIdVar.strip();
             diskIds = diskIds == null ? List.of() : diskIds;
             watchIds = watchIds == null ? List.of() : watchIds;
             baselineSeconds = baselineSeconds == null ? 30 : baselineSeconds;
@@ -170,6 +173,36 @@ public final class Model {
         }
     }
 
+    /** データプロダクトを読む Trino。authorization は ${secret.名前} で書く。 */
+    public record Trino(String url, String user, String authorization) {
+        public Trino {
+            url = url == null ? "" : url.strip();
+            user = user == null || user.isBlank() ? "gangi" : user.strip();
+            authorization = authorization == null ? "" : authorization.strip();
+        }
+    }
+
+    /**
+     * 評価するデータプロダクト。loadEffect は increase（負荷で増える）/ sometimes / none。
+     * keyColumns が空なら重複、orderIdColumn が空なら欠落を調べない。
+     */
+    public record Product(String id, String name, String table, String timeColumn, List<String> keyColumns,
+            List<String> columns, String loadEffect, String orderIdColumn, Integer maxDelaySeconds) {
+        public Product {
+            timeColumn = timeColumn == null ? "" : timeColumn;
+            keyColumns = keyColumns == null ? List.of() : keyColumns;
+            columns = columns == null ? List.of() : columns;
+            loadEffect = loadEffect == null ? "increase" : loadEffect;
+            orderIdColumn = orderIdColumn == null ? "" : orderIdColumn;
+            maxDelaySeconds = maxDelaySeconds == null ? 120 : maxDelaySeconds;
+        }
+    }
+
+    /** verdict は pass / fail / unknown（評価できない）。調べていない項目は null。 */
+    public record ProductCheck(String name, String table, String verdict, Long rows, Long delaySeconds,
+            int maxDelaySeconds, Long duplicates, Long sent, Long lost, String note) {
+    }
+
     /** 相手への接続時間。人数が最も少ないときと多いときを比べる。noResponse は応答が無かったリクエスト数。 */
     public record Network(List<String> targets, int lowUsers, Double lowMs, int highUsers, Double highMs, long probes,
             long failures, long noResponse, boolean changed, boolean slow, List<TrendPoint> points) {
@@ -205,18 +238,19 @@ public final class Model {
             int peakRpsUsers, int breakUsers, double generatorCpuPercent, List<Stage> stages,
             List<StepStat> steps, List<Point> series, Map<String, Long> errors, List<Monitoring.Result> monitors,
             String cause, LimitSearch.Result limit, StepStat total, Map<String, Long> statuses, List<ScenarioStat> scenarios, List<ProductStat> products, List<WatchStat> watches, LagResult lag, List<DiskResult> disks, String title, Long pageViews, List<Trend> trends,
-            Network network) {
+            Network network, List<ProductCheck> productChecks) {
         /** 画面で付けた名前。空ならシナリオ名を表示する。 */
         Report withTitle(String name) {
             return new Report(id, scenarioName, baseUrl, startedAt, durationSeconds, config, passed, stopReason,
                     comfortableUsers, peakRps, peakRpsUsers, breakUsers, generatorCpuPercent, stages, steps, series,
-                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, name, pageViews, trends, network);
+                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, name, pageViews, trends, network, productChecks);
         }
 
         public Report {
             title = title == null ? "" : title.strip();
             trends = trends == null ? List.of() : trends;
             disks = disks == null ? List.of() : disks;
+            productChecks = productChecks == null ? List.of() : productChecks;
             watches = watches == null ? List.of() : watches;
             products = products == null ? List.of() : products;
             // 古いレポートには記録がない

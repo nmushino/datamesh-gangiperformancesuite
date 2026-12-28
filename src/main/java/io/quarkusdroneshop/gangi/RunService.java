@@ -75,6 +75,8 @@ public class RunService {
             guard.checkBase(disk.url());
             return disk;
         }).toList();
+        var trino = trino(c);
+        var products = c.productIds().stream().map(id -> store.get("products", id, Model.Product.class)).toList();
         run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorIntervalMillis), report -> {
             // ファイル名の順が実行順になるようにする
             store.put("reports", report.startedAt().replaceAll("[^0-9]", "").substring(0, 14) + "-" + report.id(),
@@ -86,8 +88,24 @@ public class RunService {
             run.lag(lagRequest);
         }
         disks.forEach(run::disk);
+        if (trino != null) {
+            run.products(trino, products);
+        }
         run.start();
         return run;
+    }
+
+    private Model.Trino trino(Model.RunConfig c) {
+        if (c.productIds().isEmpty()) {
+            return null;
+        }
+        if (c.settleSeconds() < 0 || c.settleSeconds() > 1800) {
+            throw new IllegalArgumentException("反映を待つ時間は0〜1800秒です");
+        }
+        var trino = store.list("trino", Model.Trino.class).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("「監視Pod」で Trino の接続先を登録してください"));
+        guard.checkBase(trino.url());
+        return trino;
     }
 
     private java.net.http.HttpRequest lagRequest(Model.Lag lag) {

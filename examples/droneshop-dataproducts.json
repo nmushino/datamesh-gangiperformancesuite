@@ -1,0 +1,349 @@
+{
+ "status": "案。datamesh-dataproducts の定義から作成し、稼働中のクラスタでは未確認。Gangi が読み込むのは source.type が trino のものだけ。表の時刻は UTC とみなす。",
+ "loadEffect": {
+  "increase": "注文の負荷で増える",
+  "sometimes": "条件がそろうと増える",
+  "none": "負荷では増えない",
+  "unknown": "要確認"
+ },
+ "products": [
+  {
+   "name": "order-events",
+   "site": "A",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.order_events.order_events_history"
+   },
+   "timeColumn": "event_timestamp",
+   "keyColumns": [
+    "event_id"
+   ],
+   "loadEffect": "increase",
+   "maxDelaySeconds": 60,
+   "orderIdColumn": "order_id",
+   "columns": [
+    "event_id",
+    "order_id",
+    "event_type",
+    "event_timestamp",
+    "line_item_id",
+    "line_item_status"
+   ]
+  },
+  {
+   "name": "customer-360",
+   "site": "B",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.customer_360.profile_masked"
+   },
+   "timeColumn": "last_order_at",
+   "keyColumns": [],
+   "loadEffect": "increase",
+   "maxDelaySeconds": 120,
+   "note": "伏せ字の表は名前が重なるため、重複は調べない",
+   "columns": [
+    "customer_name",
+    "loyalty_member_id",
+    "last_location",
+    "last_order_id",
+    "last_order_at",
+    "total_orders"
+   ]
+  },
+  {
+   "name": "delivery-performance",
+   "site": "B",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.delivery_performance.lines"
+   },
+   "timeColumn": "completed_at",
+   "keyColumns": [
+    "line_item_id"
+   ],
+   "loadEffect": "increase",
+   "maxDelaySeconds": 120,
+   "orderIdColumn": "order_id",
+   "columns": [
+    "line_item_id",
+    "order_id",
+    "item",
+    "promised_due_at",
+    "completed_at",
+    "delay_seconds"
+   ],
+   "note": "組立が終わった明細だけが載る。待つ時間の内に終わらない注文は欠落になる"
+  },
+  {
+   "name": "assembly-lead-time-qdca10",
+   "site": "C",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.assembly_lead_time.qdca10"
+   },
+   "timeColumn": "fulfilled_at",
+   "keyColumns": [
+    "item_id"
+   ],
+   "loadEffect": "increase",
+   "maxDelaySeconds": 120,
+   "columns": [
+    "item_id",
+    "order_id",
+    "item",
+    "placed_at",
+    "fulfilled_at",
+    "lead_time_seconds",
+    "assembly_line"
+   ],
+   "note": "注文は片方の組立ラインだけを通るため、欠落は調べない"
+  },
+  {
+   "name": "assembly-lead-time-qdca10pro",
+   "site": "C",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.assembly_lead_time.qdca10pro"
+   },
+   "timeColumn": "fulfilled_at",
+   "keyColumns": [
+    "item_id"
+   ],
+   "loadEffect": "increase",
+   "maxDelaySeconds": 120,
+   "columns": [
+    "item_id",
+    "order_id",
+    "item",
+    "placed_at",
+    "fulfilled_at",
+    "lead_time_seconds",
+    "assembly_line"
+   ],
+   "note": "注文は片方の組立ラインだけを通るため、欠落は調べない"
+  },
+  {
+   "name": "real-time-sales-trends",
+   "site": "C",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.sales_trends.trends_5m"
+   },
+   "timeColumn": "window_end",
+   "keyColumns": [
+    "item",
+    "window_start",
+    "assembly_line",
+    "location"
+   ],
+   "loadEffect": "increase",
+   "maxDelaySeconds": 600,
+   "note": "5分ごとの集計なので、負荷の後に5分以上待ってから見る",
+   "columns": [
+    "item",
+    "window_start",
+    "window_end",
+    "order_count",
+    "revenue",
+    "assembly_line",
+    "location"
+   ]
+  },
+  {
+   "name": "inventory-event",
+   "site": "B",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.component_stock.stock_events"
+   },
+   "timeColumn": "event_timestamp",
+   "keyColumns": [
+    "event_id"
+   ],
+   "loadEffect": "sometimes",
+   "maxDelaySeconds": 120,
+   "note": "欠品か補充が起きたときだけ増える",
+   "columns": [
+    "event_id",
+    "sku_id",
+    "item",
+    "event_type",
+    "event_timestamp",
+    "source_topic"
+   ]
+  },
+  {
+   "name": "inventory-analytics",
+   "site": "B",
+   "source": {
+    "type": "trino",
+    "table": "dataproducts.inventory_analytics.turnover"
+   },
+   "timeColumn": "window_end",
+   "keyColumns": [
+    "item",
+    "window_start",
+    "window_end"
+   ],
+   "loadEffect": "sometimes",
+   "maxDelaySeconds": 600,
+   "note": "stockout_risk の表もある",
+   "columns": [
+    "item",
+    "window_start",
+    "window_end",
+    "restock_requested_count",
+    "stockout_cancelled_count"
+   ]
+  },
+  {
+   "name": "assembly-line-qdca10",
+   "site": "B",
+   "source": {
+    "type": "kafka-offset",
+    "topic": "orders-up"
+   },
+   "keyColumns": [
+    "itemId"
+   ],
+   "loadEffect": "increase",
+   "note": "qdca10pro と同じトピックなので、件数は2つの合計でしか分からない"
+  },
+  {
+   "name": "assembly-line-qdca10pro",
+   "site": "B",
+   "source": {
+    "type": "kafka-offset",
+    "topic": "orders-up"
+   },
+   "keyColumns": [
+    "itemId"
+   ],
+   "loadEffect": "increase",
+   "note": "qdca10 と同じトピックなので、件数は2つの合計でしか分からない"
+  },
+  {
+   "name": "assembly-order-work",
+   "site": "B",
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-assembly-order-work"
+   },
+   "keyColumns": [
+    "itemId"
+   ],
+   "loadEffect": "increase"
+  },
+  {
+   "name": "order-tracking",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-order-tracking"
+   },
+   "keyColumns": [
+    "orderId"
+   ],
+   "loadEffect": "increase"
+  },
+  {
+   "name": "delivery-estimate",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-delivery-estimate"
+   },
+   "keyColumns": [
+    "whiteQty",
+    "redQty"
+   ],
+   "loadEffect": "unknown"
+  },
+  {
+   "name": "production-plan",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-production-plan"
+   },
+   "keyColumns": [
+    "workOrderId"
+   ],
+   "loadEffect": "unknown"
+  },
+  {
+   "name": "production-result",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-production-result"
+   },
+   "keyColumns": [
+    "workOrderId"
+   ],
+   "loadEffect": "unknown"
+  },
+  {
+   "name": "process-progress",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-process-progress"
+   },
+   "keyColumns": [
+    "workOrderId"
+   ],
+   "loadEffect": "unknown"
+  },
+  {
+   "name": "equipment-status",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-equipment-status"
+   },
+   "keyColumns": [
+    "equipmentId"
+   ],
+   "loadEffect": "unknown"
+  },
+  {
+   "name": "parts-catalog",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-parts-catalog"
+   },
+   "keyColumns": [
+    "partId"
+   ],
+   "loadEffect": "none",
+   "note": "部品のマスタ。注文の負荷では増えない"
+  },
+  {
+   "name": "parts-stock",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-parts-stock"
+   },
+   "keyColumns": [
+    "partId"
+   ],
+   "loadEffect": "unknown"
+  },
+  {
+   "name": "warehouse-stock",
+   "site": null,
+   "source": {
+    "type": "kafka-offset",
+    "topic": "dataproduct-warehouse-stock"
+   },
+   "keyColumns": [
+    "slot"
+   ],
+   "loadEffect": "unknown"
+  }
+ ]
+}

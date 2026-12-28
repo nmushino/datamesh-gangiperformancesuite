@@ -73,6 +73,8 @@ public class LoadRun {
     private final List<Watcher> watchers = new ArrayList<>();
     private LagMonitor lag;
     private final List<DiskMonitor> disks = new ArrayList<>();
+    private ProductMonitor products;
+    private final java.util.Set<String> orderIds = ConcurrentHashMap.newKeySet();
     private volatile String stageNote;
     private final Map<Integer, Thread> users = new HashMap<>();
     private final List<Segment> segments = new ArrayList<>();
@@ -155,6 +157,20 @@ public class LoadRun {
         disks.add(new DiskMonitor(http, target));
     }
 
+    void products(Model.Trino trino, List<Model.Product> targets) {
+        products = new ProductMonitor(new TrinoClient(http, trino), targets);
+    }
+
+    /** 欠落を調べるために、取り出した注文番号を覚える。SQL に入れるので、使える文字を限る。 */
+    private void remember(ScenarioClient client) {
+        if (products != null && products.needsOrderIds() && orderIds.size() < 5000) {
+            var value = client.var(config.orderIdVar());
+            if (value != null && value.matches("[A-Za-z0-9_\\-]{1,64}")) {
+                orderIds.add(value);
+            }
+        }
+    }
+
     void start() {
         connect = new ConnectProbe(parts.stream().map(Part::base).toList(), () -> target);
         // 基準を測る場合は、測り終わってから負荷をかける
@@ -171,6 +187,9 @@ public class LoadRun {
                 lag.start();
             }
             disks.forEach(DiskMonitor::start);
+            if (products != null) {
+                products.start();
+            }
             connect.start();
             if (!watchers.isEmpty()) {
                 measureBaseline();
@@ -467,6 +486,7 @@ public class LoadRun {
                         Thread.sleep(500);
                         break;
                     }
+                    remember(client);
                     if (step.arrival() != null) {
                         arrivals.track(step, client, sent);
                     }
@@ -511,9 +531,16 @@ public class LoadRun {
         synchronized (this) {
             done = new ArrayList<>(segments);
         }
-        List<Model.ProductStat> products = List.of();
+        if (products != null) {
+            try {
+                products.stopSampling();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        List<Model.ProductStat> arrived = List.of();
         try {
-            products = arrivals.finish();
+            arrived = arrivals.finish();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -547,13 +574,30 @@ public class LoadRun {
             summaries.add(stepStats.get(i).summary(stepNames.get(i), total)
                     .withGoal(stepGoals() ? goal(i) : null));
         }
+        var checks = evaluateProducts();
         report = Analysis.report(id, name, baseUrls, startedAt.toString(),
                 (int) ((System.nanoTime() - startNanos) / 1_000_000_000L), config, stopReason,
                 Stats.round(cpuMax), stages, summaries, Thinning.series(series), Map.copyOf(errors), Thinning.monitors(monitor.results()), search == null ? null : search.result(),
-                totalStats.summary("全体", total), Map.copyOf(statuses), scenarioStats(), products, watches, lagResult, diskResults, totalPages.sum(),
-                Trends.of(disks, monitor.results(), series), network);
+                totalStats.summary("全体", total), Map.copyOf(statuses), scenarioStats(), arrived, watches, lagResult, diskResults, totalPages.sum(),
+                Trends.of(disks, monitor.results(), series), network, checks);
         http.shutdownNow();
         onFinish.accept(report);
+    }
+
+    /** 下流への反映を待ってから、データプロダクトを評価する。 */
+    private List<Model.ProductCheck> evaluateProducts() {
+        if (products == null) {
+            return List.of();
+        }
+        try {
+            stageNote = "データプロダクトへの反映を待っています";
+            Thread.sleep(config.settleSeconds() * 1000L);
+            stageNote = "データプロダクトを評価しています";
+            return products.evaluate(orderIds);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
     }
 
     private List<Model.ScenarioStat> scenarioStats() {
