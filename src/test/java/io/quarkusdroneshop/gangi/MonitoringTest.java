@@ -2,13 +2,15 @@ package io.quarkusdroneshop.gangi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.List;
-
+import io.quarkusdroneshop.gangi.domain.monitoring.Monitoring;
+import io.quarkusdroneshop.gangi.domain.monitoring.QuarkusMetrics;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.KubeClient;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.PodMonitor;
 import org.junit.jupiter.api.Test;
 
 class MonitoringTest {
-    static Monitoring.Result result(String role, Double cpu, Double memory) {
+    public static Monitoring.Result result(String role, Double cpu, Double memory) {
         var sample = new Monitoring.Sample(0, 1, 1, cpu, cpu, memory, memory, 0, 0, null, null, null, null, null, null, null, null,
                 null);
         return new Monitoring.Result("1", "web", role, cpu, memory, 0, 1, null, List.of(sample));

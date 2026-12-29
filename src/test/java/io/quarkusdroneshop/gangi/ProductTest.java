@@ -4,19 +4,15 @@ import static io.quarkusdroneshop.gangi.GangiTest.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
-
-import org.junit.jupiter.api.Test;
-
 import com.sun.net.httpserver.HttpServer;
-
 import io.quarkus.test.junit.QuarkusTest;
+import org.junit.jupiter.api.Test;
 
 /** 偽の Trino を相手に、データプロダクトの判定を確かめる。 */
 @QuarkusTest

@@ -3,13 +3,10 @@ package io.quarkusdroneshop.gangi;
 import static io.quarkusdroneshop.gangi.GangiTest.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-
 import java.util.List;
 import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-
 import io.quarkus.test.junit.QuarkusTest;
+import org.junit.jupiter.api.Test;
 
 /** 一括設定。確認では保存せず、登録ではまとめて保存する。 */
 @QuarkusTest

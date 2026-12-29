@@ -3,16 +3,14 @@ package io.quarkusdroneshop.gangi;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
 import com.sun.net.httpserver.HttpServer;
+import io.quarkusdroneshop.gangi.infrastructure.external.AiReview;
+import org.junit.jupiter.api.Test;
 
 class ClaudeReviewTest {
     @Test

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="gangi" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>maven-pmd-plugin の標準の規則。理由をコメントした空の catch は認める。</description>
+  <rule ref="rulesets/java/maven-pmd-plugin-default.xml">
+    <exclude name="EmptyCatchBlock"/>
+  </rule>
+  <rule ref="category/java/errorprone.xml/EmptyCatchBlock">
+    <properties>
+      <property name="allowCommentedBlocks" value="true"/>
+    </properties>
+  </rule>
+</ruleset>

@@ -147,6 +147,7 @@ For step-by-step instructions with screenshots, see the **[User manual](docs/man
 | [Monitoring](docs/monitoring.en.md) | Pod monitoring permissions, Quarkus metrics, disks |
 | [Data mesh](docs/data-mesh.en.md) | Arrival checks, cross-site checks, evaluation with Trino |
 | [Bulk setup](docs/bulk-setup.en.md) | Registration when you have many clusters |
+| [Design and quality checks](docs/design.en.md) | Package design, tests, static analysis, security checks |
 
 ## References
 

@@ -90,6 +90,9 @@ spec:
       containers:
         - name: gangi
           image: gangi:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
           ports:
             - containerPort: 8089
           envFrom:
@@ -125,6 +128,9 @@ spec:
         # 画面操作を記録するブラウザ。127.0.0.1 だけで待ち受けるので、本体からしか使えない
         - name: recorder
           image: gangi-recorder:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {cpu: "2", memory: 2Gi}

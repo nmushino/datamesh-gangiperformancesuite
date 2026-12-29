@@ -5,25 +5,50 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-
 import com.sun.net.httpserver.HttpServer;
-
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkusdroneshop.gangi.domain.dataproduct.HopStat;
+import io.quarkusdroneshop.gangi.domain.dataproduct.SchemaCheck;
+import io.quarkusdroneshop.gangi.domain.load.LevelPlan;
+import io.quarkusdroneshop.gangi.domain.load.Point;
+import io.quarkusdroneshop.gangi.domain.load.RunConfig;
+import io.quarkusdroneshop.gangi.domain.load.ScenarioStat;
+import io.quarkusdroneshop.gangi.domain.load.StepStat;
+import io.quarkusdroneshop.gangi.domain.monitoring.Disk;
+import io.quarkusdroneshop.gangi.domain.monitoring.Lag;
+import io.quarkusdroneshop.gangi.domain.monitoring.LagResult;
+import io.quarkusdroneshop.gangi.domain.monitoring.TrendPoint;
+import io.quarkusdroneshop.gangi.domain.report.Report;
+import io.quarkusdroneshop.gangi.domain.report.Thinning;
+import io.quarkusdroneshop.gangi.domain.report.Trends;
+import io.quarkusdroneshop.gangi.domain.scenario.Arrival;
+import io.quarkusdroneshop.gangi.domain.scenario.Choices;
+import io.quarkusdroneshop.gangi.domain.scenario.Correlator;
+import io.quarkusdroneshop.gangi.domain.scenario.Csv;
+import io.quarkusdroneshop.gangi.domain.scenario.Hop;
+import io.quarkusdroneshop.gangi.domain.scenario.Scenario;
+import io.quarkusdroneshop.gangi.domain.scenario.Step;
+import io.quarkusdroneshop.gangi.infrastructure.external.AiReview;
+import io.quarkusdroneshop.gangi.infrastructure.http.Preview;
+import io.quarkusdroneshop.gangi.infrastructure.http.TargetGuard;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.ConnectProbe;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.Connections;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.DiskMonitor;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.LagMonitor;
+import io.quarkusdroneshop.gangi.infrastructure.run.Schedules;
 import io.restassured.http.ContentType;
 import io.restassured.response.ValidatableResponse;
 import io.restassured.specification.RequestSpecification;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 @QuarkusTestResource(FakeKube.class)
@@ -300,8 +325,8 @@ class GangiTest {
 
     @Test
     void suggestsValuesToCarryOver() {
-        var steps = new java.util.ArrayList<Model.Step>();
-        java.util.function.BiConsumer<String, String> add = (path, body) -> steps.add(new Model.Step("s", "POST", path,
+        var steps = new java.util.ArrayList<Step>();
+        java.util.function.BiConsumer<String, String> add = (path, body) -> steps.add(new Step("s", "POST", path,
                 Map.of(), body, "200", "", new java.util.ArrayList<>(), 0, 0));
         add.accept("/login", "user=taro2026");
         add.accept("/cart", "{\"sessionId\":\"AB12CD34\",\"user\":\"taro2026\"}");
@@ -345,13 +370,13 @@ class GangiTest {
 
     @Test
     void runsScheduleOnceAtTheChosenTime() {
-        var config = new Model.RunConfig("no-such-scenario", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, null, null,
+        var config = new RunConfig("no-such-scenario", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null);
         // 定期実行で始めたときだけ、印が付く
         org.junit.jupiter.api.Assertions.assertFalse(config.scheduled());
         org.junit.jupiter.api.Assertions.assertTrue(config.startedBySchedule(true).scheduled());
-        var base = new Model.Report("x", "n", "http://localhost", "2026-01-01T00:00:00Z", 1, config, true, "", 1, 1, 1, 0,
+        var base = new Report("x", "n", "http://localhost", "2026-01-01T00:00:00Z", 1, config, true, "", 1, 1, 1, 0,
                 0, List.of(), List.of(), List.of(), Map.of(), null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         assertThrows(IllegalArgumentException.class, () -> schedules.create(base, List.of(1), "09:00", "UTC", false));
         assertThrows(IllegalArgumentException.class, () -> schedules.create(base, List.of(8), "09:00", "UTC", true));
@@ -371,9 +396,9 @@ class GangiTest {
 
     @Test
     void judgesEachStepByItsOwnGoal() throws Exception {
-        var fast = new Model.Step("fast", "GET", "/", Map.of(), null, "200", "", List.of(), 10, 20, 5.0);
-        var strict = new Model.Step("strict", "GET", "/", Map.of(), null, "200", "", List.of(), 10, 20, 0.000001);
-        var scenario = api().body(new Model.Scenario(null, "goals", origin, List.of(fast, strict), "", null))
+        var fast = new Step("fast", "GET", "/", Map.of(), null, "200", "", List.of(), 10, 20, 5.0);
+        var strict = new Step("strict", "GET", "/", Map.of(), null, "200", "", List.of(), 10, 20, 0.000001);
+        var scenario = api().body(new Scenario(null, "goals", origin, List.of(fast, strict), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         api().body(Map.ofEntries(Map.entry("scenarioId", scenario), Map.entry("startUsers", 1), Map.entry("maxUsers", 1),
                 Map.entry("minIncrement", 1), Map.entry("maxIncrement", 1), Map.entry("stepSeconds", 2),
@@ -386,11 +411,11 @@ class GangiTest {
         assertEquals(5.0, report.steps().getFirst().goalSeconds());
     }
 
-    private Model.Report awaitReport(String id) throws InterruptedException {
+    private Report awaitReport(String id) throws InterruptedException {
         for (int i = 0; i < 100; i++) {
             var response = api().get("/api/reports/" + id);
             if (response.statusCode() == 200) {
-                return response.as(Model.Report.class);
+                return response.as(Report.class);
             }
             Thread.sleep(200);
         }
@@ -399,7 +424,7 @@ class GangiTest {
 
     @Test
     void judgesByTheChosenPercentile() {
-        var scenario = api().body(new Model.Scenario(null, "p90", origin, List.of(new Model.Step("a", "GET", "/",
+        var scenario = api().body(new Scenario(null, "p90", origin, List.of(new Step("a", "GET", "/",
                 Map.of(), null, "200", "", List.of(), 10, 20)), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         var body = new java.util.HashMap<String, Object>(Map.ofEntries(Map.entry("scenarioId", scenario),
@@ -422,7 +447,7 @@ class GangiTest {
 
     @Test
     void stopsAtTheRequestedDuration() throws InterruptedException {
-        var scenario = api().body(new Model.Scenario(null, "deadline", origin, List.of(new Model.Step("a", "GET", "/",
+        var scenario = api().body(new Scenario(null, "deadline", origin, List.of(new Step("a", "GET", "/",
                 Map.of(), null, "200", "", List.of(), 10, 20)), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         api().body(Map.ofEntries(Map.entry("scenarioId", scenario), Map.entry("startUsers", 1), Map.entry("maxUsers", 1),
@@ -439,7 +464,7 @@ class GangiTest {
     void mixesScenariosByWeight() throws InterruptedException {
         var ids = new java.util.ArrayList<String>();
         for (var name : List.of("A", "B")) {
-            ids.add(api().body(new Model.Scenario(null, name, origin, List.of(new Model.Step("get", "GET", "/",
+            ids.add(api().body(new Scenario(null, name, origin, List.of(new Step("get", "GET", "/",
                     Map.of(), null, "200", "", List.of(), 10, 20)), "", null))
                     .post("/api/scenarios").then().statusCode(200).extract().<String>path("id"));
         }
@@ -456,15 +481,15 @@ class GangiTest {
         api().body(body).post("/api/run").then().statusCode(200);
         var report = awaitReport(api().get("/api/run").then().extract().path("id"));
         assertEquals("A 70% + B 30%", report.scenarioName());
-        assertEquals(List.of("A：get", "B：get"), report.steps().stream().map(Model.StepStat::name).toList());
+        assertEquals(List.of("A：get", "B：get"), report.steps().stream().map(StepStat::name).toList());
         assertEquals(true, report.steps().stream().allMatch(step -> step.requests() > 0));
-        assertEquals(List.of(70, 30), report.scenarios().stream().map(Model.ScenarioStat::weight).toList());
+        assertEquals(List.of(70, 30), report.scenarios().stream().map(ScenarioStat::weight).toList());
         assertEquals(true, report.scenarios().stream().allMatch(x -> x.runs() > 0 && x.failed() == 0));
     }
 
     @Test
     void skipsThinkingTimeWhenTurnedOff() throws InterruptedException {
-        var scenario = api().body(new Model.Scenario(null, "nothink", origin, List.of(new Model.Step("get", "GET", "/",
+        var scenario = api().body(new Scenario(null, "nothink", origin, List.of(new Step("get", "GET", "/",
                 Map.of(), null, "200", "", List.of(), 30_000, 30_000)), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         api().body(Map.ofEntries(Map.entry("scenarioId", scenario), Map.entry("startUsers", 1), Map.entry("maxUsers", 1),
@@ -479,11 +504,11 @@ class GangiTest {
 
     @Test
     void measuresDataArrivalPerProduct() throws InterruptedException {
-        var ok = new Model.Arrival("found", "/", "", null, 3, 2.0, 0.0, false);
-        var never = new Model.Arrival("lost", "/", "no-such-text-anywhere", null, 1, 2.0, 0.0, false);
-        var scenario = api().body(new Model.Scenario(null, "arrival", origin, List.of(
-                new Model.Step("a", "GET", "/", Map.of(), null, "200", "", List.of(), 100, 100, null, ok),
-                new Model.Step("b", "GET", "/", Map.of(), null, "200", "", List.of(), 100, 100, null, never)), "",
+        var ok = new Arrival("found", "/", "", null, 3, 2.0, 0.0, false);
+        var never = new Arrival("lost", "/", "no-such-text-anywhere", null, 1, 2.0, 0.0, false);
+        var scenario = api().body(new Scenario(null, "arrival", origin, List.of(
+                new Step("a", "GET", "/", Map.of(), null, "200", "", List.of(), 100, 100, null, ok),
+                new Step("b", "GET", "/", Map.of(), null, "200", "", List.of(), 100, 100, null, never)), "",
                 null)).post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         api().body(Map.ofEntries(Map.entry("scenarioId", scenario), Map.entry("startUsers", 2), Map.entry("maxUsers", 2),
                 Map.entry("minIncrement", 1), Map.entry("maxIncrement", 1), Map.entry("stepSeconds", 3),
@@ -501,8 +526,8 @@ class GangiTest {
     @Test
     void refusesArrivalChecksOutsideRegisteredDomains() {
         for (var url : List.of("http://example.org/api", "http://${host}/api")) {
-            api().body(new Model.Scenario(null, "bad", origin, List.of(new Model.Step("a", "GET", "/", Map.of(), null,
-                    "200", "", List.of(), 0, 0, null, new Model.Arrival("p", url, "", null, 3, 2.0, 0.0, false))), "",
+            api().body(new Scenario(null, "bad", origin, List.of(new Step("a", "GET", "/", Map.of(), null,
+                    "200", "", List.of(), 0, 0, null, new Arrival("p", url, "", null, 3, 2.0, 0.0, false))), "",
                     null)).post("/api/scenarios").then().statusCode(400);
         }
     }
@@ -532,14 +557,14 @@ class GangiTest {
     void readsOldSingleLagAsList() throws Exception {
         var mapper = new tools.jackson.databind.ObjectMapper();
         var old = mapper.readValue("{\"startUsers\":1,\"maxUsers\":1,\"minIncrement\":1,\"maxIncrement\":1,\"stepSeconds\":1,\"seed\":1,\"goalP95Seconds\":1,\"maxErrorPercent\":1,\"targetUsers\":1,\"autoStop\":true,\"consent\":true,\"lag\":{\"url\":\"http://x/metrics\"}}",
-                Model.RunConfig.class);
-        assertEquals(List.of("http://x/metrics"), old.lags().stream().map(Model.Lag::url).toList());
+                RunConfig.class);
+        assertEquals(List.of("http://x/metrics"), old.lags().stream().map(Lag::url).toList());
         assertEquals(null, old.lag());
     }
 
     @Test
     void readsKafkaExporterLag() {
-        var config = new Model.Lag("http://x/metrics", null, "orders", null, null, null);
+        var config = new Lag("http://x/metrics", null, "orders", null, null, null);
         var values = LagMonitor.parse("# HELP x\n"
                 + "kafka_consumergroup_lag{consumergroup=\"orders-api\",topic=\"in\",partition=\"0\"} 3\n"
                 + "kafka_consumergroup_lag{consumergroup=\"orders-api\",topic=\"in\",partition=\"1\"} 4\n"
@@ -549,12 +574,12 @@ class GangiTest {
 
     @Test
     void measuresHopsContractsLagAndOtherDomains() throws InterruptedException {
-        var arrival = new Model.Arrival("p", "/", "", null, 3, 5.0, 0.0, false,
-                List.of(new Model.Hop("B", "/", "")), "/", "");
-        var load = api().body(new Model.Scenario(null, "load", origin, List.of(new Model.Step("a", "GET", "/", Map.of(),
+        var arrival = new Arrival("p", "/", "", null, 3, 5.0, 0.0, false,
+                List.of(new Hop("B", "/", "")), "/", "");
+        var load = api().body(new Scenario(null, "load", origin, List.of(new Step("a", "GET", "/", Map.of(),
                 null, "200", "", List.of(), 100, 100, null, arrival)), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
-        var other = api().body(new Model.Scenario(null, "other", origin, List.of(new Model.Step("b", "GET", "/",
+        var other = api().body(new Scenario(null, "other", origin, List.of(new Step("b", "GET", "/",
                 Map.of(), null, "200", "", List.of(), 500, 500)), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         var body = new java.util.HashMap<String, Object>(Map.ofEntries(Map.entry("scenarioId", load),
@@ -569,20 +594,20 @@ class GangiTest {
         api().body(body).post("/api/run").then().statusCode(200);
         var report = awaitReport(api().get("/api/run").then().extract().path("id"));
         var product = report.products().get(0);
-        assertEquals(List.of("B", "到着先"), product.hops().stream().map(Model.HopStat::name).toList());
+        assertEquals(List.of("B", "到着先"), product.hops().stream().map(HopStat::name).toList());
         // スキーマではない応答を指定したので、契約の違反になる
         assertEquals(true, product.contract() && product.violations() > 0);
         var watch = report.watches().get(0);
         assertEquals(true, watch.baselineRequests() > 0 && watch.loadRequests() > 0);
         // 指標の無い応答なので、ラグは取得できず不合格
-        assertEquals(List.of("A", "B"), report.lags().stream().map(Model.LagResult::name).toList());
+        assertEquals(List.of("A", "B"), report.lags().stream().map(LagResult::name).toList());
         // 上限を決めた監視先だけが不合格
-        assertEquals(List.of(false, true), report.lags().stream().map(Model.LagResult::passed).toList());
+        assertEquals(List.of(false, true), report.lags().stream().map(LagResult::passed).toList());
     }
 
     @Test
     void checksDiskSettings() {
-        var queries = DiskMonitor.queries(new Model.Disk("1", "d", "http://x", "shop", "db", null, null));
+        var queries = DiskMonitor.queries(new Disk("1", "d", "http://x", "shop", "db", null, null));
         assertEquals(true, queries.get("usage").contains("persistentvolumeclaim=~\".*db.*\""));
         var disk = new java.util.HashMap<String, Object>(Map.of("name", "d", "url", origin, "namespace", "shop"));
         disk.put("authorization", "Bearer literal-value");
@@ -594,7 +619,7 @@ class GangiTest {
 
     @Test
     void renamesAndDeletesReports() throws InterruptedException {
-        var scenario = api().body(new Model.Scenario(null, "rename", origin, List.of(new Model.Step("a", "GET", "/",
+        var scenario = api().body(new Scenario(null, "rename", origin, List.of(new Step("a", "GET", "/",
                 Map.of(), null, "200", "", List.of(), 100, 100)), "", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         api().body(Map.ofEntries(Map.entry("scenarioId", scenario), Map.entry("startUsers", 1), Map.entry("maxUsers", 1),
@@ -623,14 +648,14 @@ class GangiTest {
     @Test
     void judgesTrends() {
         var series = java.util.stream.IntStream.range(0, 200)
-                .mapToObj(i -> new Model.Point(i, 1 + i / 10, 0, 1, 0, 0.0, 0.0, 0.0, 0.0, 0.0, null, null, null, null)).toList();
+                .mapToObj(i -> new Point(i, 1 + i / 10, 0, 1, 0, 0.0, 0.0, 0.0, 0.0, 0.0, null, null, null, null)).toList();
         var rising = java.util.stream.IntStream.range(0, 30)
-                .mapToObj(i -> new Model.TrendPoint(i * 5, 50 + i * 0.1)).toList();
+                .mapToObj(i -> new TrendPoint(i * 5, 50 + i * 0.1)).toList();
         var full = Trends.capacity("pvc", rising, 80, series);
         assertEquals("warn", full.level());
         assertEquals(23, full.minutesToLimit());
         assertEquals("人数に比例", Trends.load("w", "MiB/秒", rising, series).judgement());
-        var flat = java.util.stream.IntStream.range(0, 30).mapToObj(i -> new Model.TrendPoint(i * 5, 40)).toList();
+        var flat = java.util.stream.IntStream.range(0, 30).mapToObj(i -> new TrendPoint(i * 5, 40)).toList();
         assertEquals("横ばい", Trends.memory("m", flat, series).judgement());
         assertEquals("unknown", Trends.capacity("pvc", rising.subList(0, 4), 80, series).level());
     }
@@ -649,10 +674,10 @@ class GangiTest {
     @Test
     void thinsLongRuns() {
         var points = java.util.stream.IntStream.range(0, 10_000)
-                .mapToObj(i -> new Model.Point(i, 5, i == 4321 ? 900 : 10, 2, 0, 5.0, 4.0, 12.0, 8.0, 1.0, 7, 3, 1.0, 0.5)).toList();
+                .mapToObj(i -> new Point(i, 5, i == 4321 ? 900 : 10, 2, 0, 5.0, 4.0, 12.0, 8.0, 1.0, 7, 3, 1.0, 0.5)).toList();
         var thin = Thinning.series(points);
         assertEquals(true, thin.size() <= Thinning.LIMIT);
-        assertEquals(900.0, thin.stream().mapToDouble(Model.Point::p95Ms).max().orElse(0));
+        assertEquals(900.0, thin.stream().mapToDouble(Point::p95Ms).max().orElse(0));
         assertEquals(7, thin.getFirst().connections());
         // /proc/net/tcp の1行。相手のポート 0x1F98 は 8088、状態 01 が接続中
         var line = "  0: 0100007F:C350 0100007F:1F98 01 00000000:00000000";
@@ -679,14 +704,14 @@ class GangiTest {
     @Test
     void registersAndRemovesTargetHosts() {
         api().body(Map.of("host", "shop.example.net", "consent", false)).post("/api/hosts").then().statusCode(400);
-        api().body(new Model.Scenario(null, "x", "https://unregistered.example", List.of(new Model.Step("a", "GET", "/",
+        api().body(new Scenario(null, "x", "https://unregistered.example", List.of(new Step("a", "GET", "/",
                 Map.of(), null, "200", "", List.of(), 10, 20)), "", null)).post("/api/scenarios").then().statusCode(400);
         for (var bad : List.of("*", "*.com", "a b", "http://")) {
             api().body(Map.of("host", bad, "consent", true)).post("/api/hosts").then().statusCode(400);
         }
         api().body(Map.of("host", "https://Shop.Example.net/path", "note", "demo", "consent", true))
                 .post("/api/hosts").then().statusCode(200);
-        var scenario = new Model.Scenario(null, "host", "https://shop.example.net", List.of(new Model.Step("a", "GET",
+        var scenario = new Scenario(null, "host", "https://shop.example.net", List.of(new Step("a", "GET",
                 "/", Map.of(), null, "200", "", List.of(), 10, 20)), "", null);
         var id = api().body(scenario).post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         api().delete("/api/hosts/localhost").then().statusCode(400);
@@ -697,9 +722,9 @@ class GangiTest {
 
     @Test
     void previewsEachCsvRow() {
-        var step = new Model.Step("a", "GET", "/?q=${word}&id=${orderId}", Map.of("Authorization", "Bearer x"), null,
+        var step = new Step("a", "GET", "/?q=${word}&id=${orderId}", Map.of("Authorization", "Bearer x"), null,
                 "200", "", List.of(), 10, 20);
-        var id = api().body(new Model.Scenario(null, "pv", origin, List.of(step), "word\nfirst\na b", null))
+        var id = api().body(new Scenario(null, "pv", origin, List.of(step), "word\nfirst\na b", null))
                 .post("/api/scenarios").then().statusCode(200).extract().<String>path("id");
         var dry = api().body(Map.of("row", 1, "send", false)).post("/api/scenarios/" + id + "/preview")
                 .then().statusCode(200).extract().jsonPath();
@@ -717,10 +742,10 @@ class GangiTest {
 
     @Test
     void preparesReplayWithCsvValues() {
-        var step = new Model.Step("a", "POST", "/o?q=${word}", Map.of("Content-Type",
+        var step = new Step("a", "POST", "/o?q=${word}", Map.of("Content-Type",
                 "application/x-www-form-urlencoded", "Cookie", "a=b"), "name=${word}&id=${orderId}", "201", "",
                 List.of(), 10, 20);
-        var scenario = new Model.Scenario("x", "r", "http://localhost:1/", List.of(step), "word\na b", null);
+        var scenario = new Scenario("x", "r", "http://localhost:1/", List.of(step), "word\na b", null);
         var prepared = Preview.replay(scenario, Preview.vars(Csv.parse(scenario.csv()), 0)).getFirst();
         assertEquals("http://localhost:1/o?q=a+b", prepared.get("url"));
         assertEquals("name=a+b&id=${orderId}", prepared.get("body"));

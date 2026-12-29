@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+  <!-- record や値の入れ物が List / Map をそのまま持つことへの指摘。JSON との受け渡しに使い、外部のコードには渡らない -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+  </Match>
+  <!-- 省略値を入れる三項演算子の書き方への指摘。動きには影響しない -->
+  <Match>
+    <Bug pattern="BX_UNBOXING_IMMEDIATELY_REBOXED"/>
+  </Match>
+  <!-- 人数の段と送る間隔を散らすための乱数で、秘密の値には使わない。段の並びは seed で再現する -->
+  <Match>
+    <Bug pattern="PREDICTABLE_RANDOM"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(domain\.load\.LevelPlan|infrastructure\.run\.LoadRun)(\$.*)?"/>
+  </Match>
+  <!-- TCP の接続にかかる時間を測るだけで、データは送らない -->
+  <Match>
+    <Bug pattern="UNENCRYPTED_SOCKET"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(infrastructure\.monitoring\.ConnectProbe)(\$.*)?"/>
+  </Match>
+  <!-- 保存先のファイルは必ずデータのフォルダの下なので、親が無いことはない -->
+  <Match>
+    <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(infrastructure\.persistence\.Store)(\$.*)?"/>
+  </Match>
+  <!-- プレビューだけで使う欄で、負荷の間は使わない -->
+  <Match>
+    <Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(infrastructure\.http\.ScenarioClient)(\$.*)?"/>
+  </Match>
+  <!-- パスの区切りの / で繰り返しの境目が決まるので、長い入力でも時間は長さに比例する -->
+  <Match>
+    <Bug pattern="REDOS"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(infrastructure\.monitoring\.KubeClient)(\$.*)?"/>
+  </Match>
+  <!-- スレッドを始める前、または synchronized の中で書いた値への指摘。順序は保たれる -->
+  <Match>
+    <Bug pattern="IS2_INCONSISTENT_SYNC"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.infrastructure\.(monitoring\.DiskMonitor|run\.RunService|web\.RecordScreen)(\$.*)?"/>
+  </Match>
+  <!-- [a-z0-9]+(-+[a-z0-9]+)* の形は、区切りの - と . で繰り返しの境目が1通りに決まり、長さに比例する時間で終わる -->
+  <Match>
+    <Bug pattern="REDOS"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(infrastructure\.http\.TargetGuard|domain\.monitoring\.Disk)(\$.*)?"/>
+  </Match>
+</FindBugsFilter>

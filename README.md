@@ -147,6 +147,7 @@ Keycloak でログインする対象の書き方は、[Keycloak でログイン�
 | [監視](docs/monitoring.md) | Pod 監視の権限、Quarkus の指標、ディスク |
 | [データメッシュ](docs/data-mesh.md) | 到達の確認、拠点をまたぐ確認、Trino での評価 |
 | [一括設定](docs/bulk-setup.md) | クラスタが多いときの登録 |
+| [設計と品質の検査](docs/design.md) | パッケージ設計、テスト、静的検査、セキュリティの検査 |
 
 ## 参考リンク
 

@@ -2,11 +2,10 @@ package io.quarkusdroneshop.gangi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.List;
-
+import io.quarkusdroneshop.gangi.domain.load.RunConfig;
+import io.quarkusdroneshop.gangi.infrastructure.monitoring.RenderMonitor;
 import org.junit.jupiter.api.Test;
-
 import tools.jackson.databind.ObjectMapper;
 
 class RenderTest {
@@ -42,8 +41,8 @@ class RenderTest {
         assertTrue(!config("limit").render());
     }
 
-    private static Model.RunConfig config(String mode) {
-        return new Model.RunConfig("s", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, mode, null, null, null, null, null,
+    private static RunConfig config(String mode) {
+        return new RunConfig("s", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, mode, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, true, null);
     }
 }

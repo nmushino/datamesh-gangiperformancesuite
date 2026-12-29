@@ -3,12 +3,9 @@ package io.quarkusdroneshop.gangi;
 import static io.quarkusdroneshop.gangi.GangiTest.api;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.Map;
-
-import org.junit.jupiter.api.Test;
-
 import io.quarkus.test.junit.QuarkusTest;
+import org.junit.jupiter.api.Test;
 
 /** 画面で登録した API キーは返さず、登録した接続先にだけ使う。 */
 @QuarkusTest
