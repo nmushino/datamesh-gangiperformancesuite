@@ -1055,11 +1055,13 @@ async function test(id) {
       ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}<div id="spikeBox" hidden>${num('急増を保つ時間（秒）', 'spikeSec', 60)}</div></div>
       <p class="muted" id="spikeNote" hidden>開始ユーザー数（ふだん）で流し、最大ユーザー数（急増）へ一度に増やしてから、ふだんに戻します。「同じ人数で流す時間」は、急増の前と後の長さです。3つの区間がすべて目標内なら合格です。</p>
       <h2 style="margin-top:18px">シンキング時間</h2>
-      <label class="check"><input type="checkbox" id="think">シンキング時間を入れる</label>
+      <div class="setting tip inline"><label class="check"><input type="checkbox" id="think" aria-describedby="think-hint">シンキング時間を入れる</label><span class="tipMark" tabindex="0" aria-label="詳しい説明" aria-describedby="think-hint">?</span>
+        <span id="think-hint" role="tooltip">性能テストと耐久テストは入れる、限界テストは入れないが標準です。外すと、応答を受けたらすぐ次を送ります。同じ人数でも負荷が大きく増えます。秒数はシナリオの編集で指定します。</span></div>
+      <p class="muted">性能テストと耐久テストは入れる、限界テストは入れないが標準です。</p>
       <h2 style="margin-top:18px">画面の表示時間</h2>
-      <label class="check"><input type="checkbox" id="render">画面の表示時間も測る</label>
-      <p class="muted">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行の時間を測ります（recorder コンテナが必要）。1つの人数で20回以上測れると、画面を開くステップの合否と「快適に使える上限」を表示時間で判定します（20回未満は参考値）。注文などの操作は、その回数だけ追加で実行されます。限界を探すテストでは測りません。</p>
-      <p class="muted">性能テストと耐久テストは入れる、限界テストは入れないが標準です。外すと、応答を受けたらすぐ次を送ります。同じ人数でも負荷が大きく増えます。秒数はシナリオの編集で指定します。</p>
+      <div class="setting tip inline"><label class="check"><input type="checkbox" id="render" aria-describedby="render-hint">画面の表示時間も測る</label><span class="tipMark" tabindex="0" aria-label="詳しい説明" aria-describedby="render-hint">?</span>
+        <span id="render-hint" role="tooltip">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行の時間を測ります（recorder コンテナが必要）。1つの人数で20回以上測れると、画面を開くステップの合否と「快適に使える上限」を表示時間で判定します（20回未満は参考値）。注文などの操作は、その回数だけ追加で実行されます。限界を探すテストでは測りません。</span></div>
+      <p class="muted">画面の表示時間でも合否を判定します（recorder コンテナが必要）。</p>
       <h2 style="margin-top:18px">完了時間</h2><div class="grid"><div><label for="mins">所要時間（分、空欄は指定しない）</label><input id="mins" type="number" min="1" max="1440"></div>
       <div><label for="until">または終了時刻</label><input id="until" type="time"></div></div>
       <p class="muted" id="finishNote">指定すると、間に合うように「同じ人数で流す時間」を自動で決め、時間になったら終了します。</p>

@@ -89,6 +89,7 @@ details.data{border:0;padding:0;margin:0}.rows .scroll{overflow:visible}
 /* 説明は、行に重ねたときと入力欄に移ったときだけ出す */
 .setting.tip{position:relative}.tipMark{display:inline-block;width:18px;height:18px;line-height:18px;border:1px solid #8593a0;border-radius:50%;text-align:center;font-size:12px;color:#52606d;font-weight:400;cursor:help}
 .setting.tip>[id$="-hint"]{position:absolute;left:0;bottom:calc(100% - 4px);max-width:32em;padding:8px 12px;background:#18202b;color:#fff;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.2);visibility:hidden;z-index:5}
+.setting.tip.inline{display:flex;flex-direction:row;align-items:center;gap:8px;border-top:0;padding:2px 0}
 .setting.tip:hover>[id$="-hint"],.setting.tip:focus-within>[id$="-hint"]{visibility:visible}
 .arrival{margin-top:14px;background:#f7f9fc}.arrival>summary{cursor:pointer;font-weight:600}
 .stepRow.arrivalTo{grid-template-columns:1fr 2fr 1.5fr}.stepRow.arrivalSlo{grid-template-columns:repeat(4,minmax(0,1fr))}.arrivalSlo label.check{align-self:end}

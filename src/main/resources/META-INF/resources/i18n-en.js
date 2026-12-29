@@ -1273,4 +1273,7 @@ window.GANGI_EN = [
 ["送受信量とユーザー数（MB/秒）", "Data transfer (MB/s) and users"],
 ["受信", "Received"],
 ["送信", "Sent"],
+["性能テストと耐久テストは入れる、限界テストは入れないが標準です。", "On by default for performance and endurance tests, off for limit tests."],
+["画面の表示時間でも合否を判定します（recorder コンテナが必要）。", "Also judges by screen display time (needs the recorder container)."],
+["詳しい説明", "More details"],
 ];

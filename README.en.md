@@ -68,6 +68,7 @@ The bell in the header reports when scheduled runs start and finish, and their r
 - Load is replayed HTTP. JavaScript execution and rendering time are [measured](docs/testing.en.md#screen-display-time) with one browser user, if you ask for it. Tests that measure it are judged by display time.
 - Load is based on virtual users, so fewer requests are sent when the target slows down. Figures in the degraded range can look better than reality.
 - The DB connection pool is [recorded](docs/monitoring.en.md#database-connection-pool) only for applications that expose the Quarkus (Agroal) metrics. An arrival-rate mode and distributed load generator Pods are not available yet.
+- 50,000 or more virtual users are not supported in the current setup (one load generator Pod). The estimated limit in the environment we checked is about 49,000, and we recommend up to 40,000 for stable runs. See [Load generation limit](docs/testing.en.md#load-generation-limit-reference) for the conditions.
 
 ## Documentation
 
