@@ -904,7 +904,7 @@ window.GANGI_EN = [
 ["平均処理件数", "Average throughput"],
 ["{}件（{}%）", "{} ({}%)"],
 ["件（{}%）", " ({}%)"],
-["平均応答時間（全体）", "Average response time (overall)"],
+["平均応答時間", "Average response time"],
 ["p{} 応答時間（全体）", "p{} response time (overall)"],
 ["人のときが最大", "users at peak"],
 ["応答時間が目標を超える人数", "Users at which response time exceeds the target"],

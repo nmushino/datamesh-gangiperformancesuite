@@ -582,7 +582,7 @@ function reportHtml(r, actions = '', base = null) {
       ${r.pageViews == null ? '' : kpi('ページビュー', num(r.pageViews), '件', '', cumulative(r.series, p => p.pv))}
       ${kpi('平均処理件数', num(t ? t.rps : null), '件/秒', '', r.series.map(p => p.rps))}
       ${kpi('失敗', failed == null ? '—' : num(failed), failed == null ? '' : `件（${errorPercent}%）`, failed == null ? '' : errorPercent < c.maxErrorPercent ? 'good' : 'bad', points.map(p => p.errorRps))}
-      ${kpi('平均応答時間（全体）', sec(t?.avgMs), '秒', '', r.series.map(p => p.avgMs))}
+      ${kpi('平均応答時間', sec(t?.avgMs), '秒', '', r.series.map(p => p.avgMs))}
       ${kpi(`p${pn} 応答時間（全体）`, sec(t?.[pk]), '秒', !byDisplay && t?.[pk] != null ? (t[pk] <= c.goalP95Seconds * 1000 ? 'good' : 'bad') : '', r.series.map(p => p[pk]))}
     </div>
     <div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${id === 'summary'}">${label}</button>`).join('')}</div>
