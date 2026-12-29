@@ -145,7 +145,18 @@ Gangi Performance Suite が起動している間だけ動き、止まってい�
 
 ## AI評価
 
-「設定」で OpenAI 互換 API の URL（`/v1` まで）とモデル名（Qwen4 は `qwen4-35b-a3b`）を登録すると、
+「設定」で接続先を登録します。種類は2つです。
+
+| 種類 | URL | モデル名の例 | 認証 |
+|---|---|---|---|
+| OpenAI 互換 API | `/v1` まで | `qwen4-35b-a3b` | 必要なら認証ヘッダー |
+| Claude（Anthropic の API） | `https://api.anthropic.com` | `claude-opus-5-6` | API キー（`${secret.anthropic}`） |
+
+Claude の API キーは、起動する端末の環境変数 `GANGI_SECRET_ANTHROPIC` に設定してから `deploy/podman.sh up` を実行します。
+`api.anthropic.com` の「ドメイン登録」も必要です。レポートの内容は Anthropic に送られ、利用料がかかります。
+対応するモデルでは、回答を断られた場合に別のモデルで自動で再試行する指定を付けます。実際の Claude API では未確認です。
+
+登録すると、
 レポートの「AI評価」から、総評・問題点・次のアクションを作れます。押したときだけ送ります。
 送る内容は画面で確認できます（時系列の点、データの例、ヘッダー、本文は含みません）。
 Qwen4 の実サーバーでは未確認です。ダミー店では `http://localhost:8088/v1` を指定します。

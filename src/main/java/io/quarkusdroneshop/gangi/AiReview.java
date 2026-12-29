@@ -12,21 +12,33 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.anthropic.client.AnthropicClient;
+import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.errors.AnthropicException;
+import com.anthropic.errors.AnthropicServiceException;
+import com.anthropic.models.beta.AnthropicBeta;
+import com.anthropic.models.beta.messages.BetaStopReason;
+import com.anthropic.models.beta.messages.MessageCreateParams;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** レポートの内容をまとめて LLM（OpenAI 互換 API）に渡し、評価・問題点・次のアクションを受け取る。 */
+/** レポートの内容をまとめて LLM（OpenAI 互換 API か Claude）に渡し、評価・問題点・次のアクションを受け取る。 */
 final class AiReview {
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** url は /v1 まで。authorization は ${secret.名前} で書く。 */
-    public record Config(String url, String model, String authorization) {
+    /**
+     * provider は openai（OpenAI 互換 API）か claude（Anthropic の API）。url は openai なら /v1 まで。
+     * authorization は ${secret.名前} で書く。claude では API キー。
+     */
+    public record Config(String url, String model, String authorization, String provider) {
         public Config {
             url = url == null ? "" : url.strip().replaceAll("/+$", "");
             model = model == null ? "" : model.strip();
             authorization = authorization == null ? "" : authorization.strip();
+            provider = "claude".equals(provider) ? "claude" : "openai";
         }
     }
 
@@ -94,8 +106,58 @@ final class AiReview {
         return builder;
     }
 
+    /** 断られたときに、別のモデルでの再試行を頼めるモデル。 */
+    private static final List<String> FALLBACK_MODELS = List.of("claude-fable-5-2", "claude-fable-5-1",
+            "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-6", "claude-sonnet-5-5");
+
+    private static AnthropicClient claude(Config config) {
+        var key = Templates.apply(config.authorization(), Map.of()).replaceFirst("^(?i)bearer\\s+", "");
+        return AnthropicOkHttpClient.builder().apiKey(key)
+                // SDK が /v1 を付けるので、書かれていれば外す
+                .baseUrl(config.url().replaceFirst("/v1$", "")).timeout(Duration.ofMinutes(3)).build();
+    }
+
+    private static IOException failure(AnthropicException e) {
+        return new IOException(e instanceof AnthropicServiceException s ? "HTTP " + s.statusCode() : e.getMessage(), e);
+    }
+
+    private static Result askClaude(Config config, String input) throws IOException {
+        var client = claude(config);
+        try {
+            var params = MessageCreateParams.builder().model(config.model()).maxTokens(16000L).system(SYSTEM)
+                    .addUserMessage(input);
+            if (FALLBACK_MODELS.contains(config.model())) {
+                params.fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01);
+            }
+            var response = client.beta().messages().create(params.build());
+            if (response.stopReason().filter(BetaStopReason.REFUSAL::equals).isPresent()) {
+                throw new IOException("Claude が回答を断りました");
+            }
+            var content = response.content().stream().flatMap(b -> b.text().stream()).map(t -> t.text())
+                    .collect(java.util.stream.Collectors.joining());
+            if (content.isBlank()) {
+                throw new IOException("回答が空です");
+            }
+            return parse(content, config.model());
+        } catch (AnthropicException e) {
+            throw failure(e);
+        } finally {
+            client.close();
+        }
+    }
+
     /** 接続先が持っているモデル名。 */
     static List<String> models(HttpClient http, Config config) throws IOException, InterruptedException {
+        if (config.provider().equals("claude")) {
+            var client = claude(config);
+            try {
+                return client.models().list().data().stream().map(m -> m.id()).toList();
+            } catch (AnthropicException e) {
+                throw failure(e);
+            } finally {
+                client.close();
+            }
+        }
         var response = http.send(request(config, "/models").timeout(Duration.ofSeconds(10)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
@@ -107,6 +169,9 @@ final class AiReview {
     }
 
     static Result ask(HttpClient http, Config config, String input) throws IOException, InterruptedException {
+        if (config.provider().equals("claude")) {
+            return askClaude(config, input);
+        }
         var body = new LinkedHashMap<String, Object>();
         body.put("model", config.model());
         body.put("temperature", 0.2);

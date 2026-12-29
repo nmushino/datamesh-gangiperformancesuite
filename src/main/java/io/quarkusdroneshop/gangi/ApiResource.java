@@ -501,7 +501,7 @@ public class ApiResource {
     @GET
     @Path("/ai")
     public AiReview.Config ai() {
-        return store.list("ai", AiReview.Config.class).stream().findFirst().orElse(new AiReview.Config("", "", ""));
+        return store.list("ai", AiReview.Config.class).stream().findFirst().orElse(new AiReview.Config("", "", "", "openai"));
     }
 
     @PUT
@@ -532,6 +532,9 @@ public class ApiResource {
             throw new IllegalArgumentException("モデル名を指定してください");
         }
         RunService.requireSecretName(config.authorization());
+        if (config.provider().equals("claude") && config.authorization().isEmpty()) {
+            throw new IllegalArgumentException("Claude を使うには、API キーを ${secret.名前} で指定してください");
+        }
         guard.checkBase(config.url());
     }
 

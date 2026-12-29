@@ -1028,7 +1028,7 @@ async function settings() {
   const [hosts, scenarioList, targets, disks, reportList, scheduleList, products] = saved;
   view.innerHTML = `<div><h1>設定</h1><div class="muted">Pod を監視するクラスタを登録します。対象のドメインは<a href="#domains">ドメイン登録</a>で登録します。</div></div>
   <div><h2 style="margin:0 0 4px">監視するクラスタ</h2><div class="muted">このアプリが動くクラスタは登録不要です。</div></div>
-  <div class="cols"><section><h2>クラスタを登録する</h2>
+  <div class="cols"><section><h2>OpenShift クラスタを登録する</h2>
     <label for="cn">クラスタ名（英数字と -）</label><input id="cn" autocomplete="off">
     <label for="cu">API の URL</label><input id="cu" placeholder="https://api.example.com:6443" autocomplete="off">
     <label for="ct">トークン</label><input id="ct" type="password" autocomplete="new-password">
@@ -1046,11 +1046,13 @@ async function settings() {
       c.expiresAt ? (new Date(c.expiresAt) < new Date() ? '<span class="ng">期限切れ</span> ' : '') + esc(new Date(c.expiresAt).toLocaleString('ja-JP')) : '不明',
       `<a href="#" data-check="${esc(c.name)}">接続確認</a>　<a href="#" data-del="${esc(c.name)}">削除</a>`]))
       : '<p class="muted">まだありません。</p>'}<div id="checked" role="status"></div></section>
-  <section><h2>AI評価の接続先（OpenAI 互換 API）</h2>
+  <section><h2>AI評価の接続先</h2>
     <p class="muted">レポートの評価に使う LLM を登録します。URL のホストは「ドメイン登録」が必要です。URL を空にして保存すると解除します。</p>
-    <div class="grid"><div><label for="aiUrl">URL（/v1 まで）</label><input id="aiUrl" value="${esc(ai.url)}" placeholder="https://qwen4.example.com/v1"></div>
+    <div class="grid"><div><label for="aiProvider">種類</label><select id="aiProvider"><option value="openai">OpenAI 互換 API</option><option value="claude" ${ai.provider === 'claude' ? 'selected' : ''}>Claude（Anthropic の API）</option></select></div>
+      <div><label for="aiUrl">URL（OpenAI 互換は /v1 まで）</label><input id="aiUrl" value="${esc(ai.url)}" placeholder="https://qwen4.example.com/v1"></div>
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
-      <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
+      <div><label for="aiAuth">認証ヘッダー（Claude は API キー。不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
+    <p class="muted" id="aiNote"></p>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
   <section><h2>テストの上限</h2>
     <p class="muted">テスト実行で指定できる最大ユーザー数を決めます。上げても、負荷生成の Pod 1つでその人数を出せるとは限りません。レポートの「負荷をかける側の最大CPU」が80%を超えないことを確かめてください。</p>
@@ -1122,7 +1124,20 @@ async function settings() {
     await settings();
     $('resetDone').textContent = '初期化しました。';
   });
-  const aiForm = () => ({url: $('aiUrl').value.trim(), model: $('aiModel').value.trim(), authorization: $('aiAuth').value.trim()});
+  const aiForm = () => ({url: $('aiUrl').value.trim(), model: $('aiModel').value.trim(), authorization: $('aiAuth').value.trim(), provider: $('aiProvider').value});
+  const aiNote = () => {
+    $('aiNote').textContent = $('aiProvider').value === 'claude'
+      ? 'API キーは環境変数 GANGI_SECRET_名前 に設定し、${secret.名前} で指定します。api.anthropic.com の「ドメイン登録」が必要です。レポートの内容は Anthropic に送られ、利用料がかかります。' : '';
+  };
+  aiNote();
+  // 種類を変えたら、その種類の例を入れる
+  $('aiProvider').onchange = () => {
+    const claude = $('aiProvider').value === 'claude';
+    $('aiUrl').value = claude ? 'https://api.anthropic.com' : '';
+    $('aiModel').value = claude ? 'claude-opus-5-6' : 'qwen4-35b-a3b';
+    $('aiAuth').value = claude ? '${secret.anthropic}' : '';
+    aiNote();
+  };
   $('aiCheck').onclick = guard(async () => {
     $('aiFound').textContent = '確認中…';
     try {
@@ -1595,7 +1610,7 @@ function arrivalLive(list) {
     const chart = (title, unit, points, lines, goal) => timeChart(title, points, {unit, lines, goal,
       tips: points.map(q => [clock(q.second), [...lines.map(l => [l.label, q[l.tip || l.key] == null ? '—' : num(q[l.tip || l.key] / (l.scale || 1)) + unit, l.color]),
         ['ユーザー数', q.users + '人', USERS_COLOR]]])});
-    return `<h3 class="usageName" style="margin:24px 0 8px">${esc(a.product)}</h3><div class="cols timeCharts">
+    return `<h3 class="usageName" style="margin:24px 0 8px">データプロダクト（${esc(a.product)}）</h3><div class="cols timeCharts">
       ${chart('到着の件数とユーザー数（件/秒）', '件/秒', p, [{key: 'arrived', label: '到着', color: '#1baf7a', fill: true}, {key: 'lost', label: '未着', color: '#d03b3b', fill: true}])}
       ${chart(`到達時間 p${a.percentile} とユーザー数（秒）`, '秒', timed, [{key: 'line', tip: 'valueMs', label: `到達時間 p${a.percentile}`, color: '#f47230', scale: 1000, fill: true}], a.sloSeconds)}</div>`;
   }).join('');
