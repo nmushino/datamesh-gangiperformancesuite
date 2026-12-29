@@ -156,6 +156,10 @@ async function scenarios(selected) {
         <div class="actions"><button class="primary" id="recStart">記録を始める</button><button id="recBlank">空のシナリオを作る</button></div>
         <p class="muted">「空のシナリオを作る」は、記録せずに、対象URLを開くステップだけのシナリオを作ります。続きは編集画面で入力します。</p>`}
   </section>
+  <section class="scenarios"><h2>登録済みシナリオ（${esc(domain)}） <span class="count">${list.length}件</span></h2>${list.length ? table(['名前', '対象', 'ステップ', '操作'], list.map(s => [
+      `<strong>${esc(s.name)}</strong>`, `<span class="muted">${esc(s.baseUrl)}</span>`, `<span class="steps">${s.steps.length}</span>`,
+      `<span class="ops"><a class="op primary" href="#test/${s.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${s.id}">${icon('preview')}プレビュー</a><a class="op" href="#" data-export="${s.id}">書き出し</a><a class="op" href="#edit/${s.id}">${icon('edit')}編集</a><a class="op danger" href="#" data-del="${s.id}" aria-label="${esc(s.name)} を削除">${icon('remove')}削除</a></span>`]))
+      : '<p class="muted">このドメインのシナリオは、まだありません。</p>'}</section>
   <div class="cols">
     <section><h2>記録を取り込む</h2>
       <p class="muted">記録：<code>npx playwright codegen --save-har=order.har &lt;URL&gt;</code></p>
@@ -166,10 +170,12 @@ async function scenarios(selected) {
       <label class="check"><input type="checkbox" id="oCsrf" checked>CSRF・ログインのトークンと hidden の値を自動で引き継ぐ</label>
       <div class="muted">最初に残った通信と違うドメインは、常に除きます。</div>
       <div class="actions"><button class="primary" id="import">取り込む</button></div></section>
-    <section><h2>droneshop の例から作る</h2>
+    <section><h2>テンプレートから作る</h2>
+      <label for="tpl">テンプレート</label><select id="tpl"><option value="droneshop">droneshop の例</option><option value="file">テンプレートファイルを選ぶ</option></select>
+      <div id="tplFileBox" hidden><label for="tplFile">テンプレートファイル（「書き出し」で保存した JSON）</label><input id="tplFile" type="file" accept=".json"></div>
       <label for="su">対象URL</label><input id="su" value="${esc(siteUrl)}">
-      <p class="muted">店の画面を開いて1件注文する2ステップです。実行すると注文データが実際に作られます。</p>
-      <div class="actions"><button id="sample">例を追加</button></div></section>
+      <p class="muted" id="tplNote">店の画面を開いて1件注文する2ステップです。実行すると注文データが実際に作られます。</p>
+      <div class="actions"><button id="sample">シナリオを作る</button></div></section>
   </div>
   <section><h2>書き出したファイルから登録</h2>
     <p class="muted">「書き出し」で保存した JSON を読み込みます。対象のドメインは先に登録してください。<code>\${secret.名前}</code> の値はファイルに含まれないため、環境変数で設定します。</p>
@@ -182,10 +188,6 @@ async function scenarios(selected) {
     <label for="m2">2つ目（後に実行する）</label><select id="m2">${list.map((s, i) => `<option value="${s.id}" ${i === 1 ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
     <label for="mn">統合後のシナリオ名</label><input id="mn">
     <div class="actions"><button id="merge">統合して保存</button></div></section>` : ''}
-  <section class="scenarios"><h2>登録済みシナリオ（${esc(domain)}） <span class="count">${list.length}件</span></h2>${list.length ? table(['名前', '対象', 'ステップ', '操作'], list.map(s => [
-      `<strong>${esc(s.name)}</strong>`, `<span class="muted">${esc(s.baseUrl)}</span>`, `<span class="steps">${s.steps.length}</span>`,
-      `<span class="ops"><a class="op primary" href="#test/${s.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${s.id}">${icon('preview')}プレビュー</a><a class="op" href="#" data-export="${s.id}">書き出し</a><a class="op" href="#edit/${s.id}">${icon('edit')}編集</a><a class="op danger" href="#" data-del="${s.id}" aria-label="${esc(s.name)} を削除">${icon('remove')}削除</a></span>`]))
-      : '<p class="muted">このドメインのシナリオは、まだありません。</p>'}</section>
   ${orphans.length ? `<section><h2>ドメインが未登録のシナリオ</h2><p class="muted">ドメインを登録すると使えるようになります。</p>
     ${table(['名前', '対象'], orphans.map(x => [esc(x.name), esc(x.baseUrl)]))}<div class="actions"><a class="button" href="#domains">ドメインを登録する</a></div></section>` : ''}`;
   $('dm').onchange = () => { location.hash = 'scenarios/' + encodeURIComponent($('dm').value); };
@@ -237,13 +239,7 @@ async function scenarios(selected) {
   $('jimport').onclick = guard(async () => {
     const file = $('jf').files[0];
     if (!file) throw new Error('シナリオの JSON ファイルを選んでください');
-    let data;
-    try { data = JSON.parse(await file.text()); } catch (e) { throw new Error('JSON として読めないファイルです'); }
-    if (data?.format !== 'gangi-scenario' || data.version !== 1) {
-      throw new Error('このツールで書き出したシナリオではありません。HAR は「記録を取り込む」を使ってください');
-    }
-    const saved = await api('/scenarios', {method: 'POST', body: {
-      name: data.name, baseUrl: $('ju').value.trim() || data.baseUrl, steps: data.steps, csv: data.csv}});
+    const saved = await addFromFile(file, $('ju').value.trim());
     location.hash = 'edit/' + saved.id;
     setTimeout(() => say(`「${saved.name}」を登録しました`), 300);
   });
@@ -251,7 +247,23 @@ async function scenarios(selected) {
     e.preventDefault();
     exportScenario(list.find(x => x.id === a.dataset.export));
   });
+  $('tpl').onchange = () => {
+    const file = $('tpl').value === 'file';
+    $('tplFileBox').hidden = !file;
+    $('tplNote').hidden = file;
+    // ファイルのときは、空欄ならファイルの対象URLを使う
+    $('su').value = file ? '' : siteUrl;
+    $('su').placeholder = file ? '空欄ならファイルのまま' : '';
+  };
   $('sample').onclick = guard(async () => {
+    if ($('tpl').value === 'file') {
+      const file = $('tplFile').files[0];
+      if (!file) throw new Error('テンプレートファイルを選んでください');
+      const saved = await addFromFile(file, $('su').value.trim());
+      location.hash = 'edit/' + saved.id;
+      setTimeout(() => say(`「${saved.name}」を登録しました`), 300);
+      return;
+    }
     await api('/scenarios', {method: 'POST', body: droneshopSample($('su').value)});
     await scenarios();
   });
@@ -261,6 +273,16 @@ async function scenarios(selected) {
     await api('/scenarios/' + a.dataset.del, {method: 'DELETE'});
     await scenarios();
   }));
+}
+
+/* 「書き出し」の JSON を読んでシナリオにする。baseUrl が空ならファイルの対象URL */
+async function addFromFile(file, baseUrl) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { throw new Error('JSON として読めないファイルです'); }
+  if (data?.format !== 'gangi-scenario' || data.version !== 1) {
+    throw new Error('このツールで書き出したシナリオではありません。HAR は「記録を取り込む」を使ってください');
+  }
+  return api('/scenarios', {method: 'POST', body: {name: data.name, baseUrl: baseUrl || data.baseUrl, steps: data.steps, csv: data.csv}});
 }
 
 /* 記録の画面（ポップアップ）から呼ばれる */
@@ -1282,13 +1304,13 @@ async function test(id) {
         <div><label for="lagGroup">グループ名の一部（空欄は全部）</label><input id="lagGroup"></div>
         <div><label for="lagMax">ラグの上限（件、空欄は判定しない）</label><input id="lagMax" type="number" min="0"></div></div>
       <label for="lagAuth">認証ヘッダー（必要な場合。値は \${secret.名前} で指定）</label><input id="lagAuth" placeholder="Bearer \${secret.prometheus}"></section>
+    <section><h2>合格基準</h2><div class="grid"><div><label for="pct">応答時間の基準</label><select id="pct"><option value="95">p95（95%がこの時間内）</option><option value="90">p90（90%がこの時間内）</option></select></div>${num('応答時間（秒以内）', 'goal', 1, 0.1)}${num('エラー率（%未満）', 'err', 1, 0.1)}${num('目標人数（人以上）', 'tgt', 50)}</div>
+      <label class="check"><input type="checkbox" id="auto" checked>エラー率が10%を超えたら自動で停止する</label></section>
     <section class="mesh"><h2>データプロダクトの評価（任意）</h2>
       ${products.length ? products.map(p => `<label class="check"><input type="checkbox" class="product" value="${p.id}">${esc(p.name)}</label>`).join('')
         + `<label class="check"><input type="checkbox" id="allProducts">すべて選ぶ</label>
       <div class="grid">${num('負荷の後、反映を待つ時間（秒）', 'settle', 60)}<div><label for="orderVar">注文番号の「取り出す値」の名前</label><input id="orderVar" value="orderId"></div></div>`
         : '<p class="muted">登録がありません。「監視Pod」で定義ファイルから登録します。</p>'}</section>
-    <section><h2>合格基準</h2><div class="grid"><div><label for="pct">応答時間の基準</label><select id="pct"><option value="95">p95（95%がこの時間内）</option><option value="90">p90（90%がこの時間内）</option></select></div>${num('応答時間（秒以内）', 'goal', 1, 0.1)}${num('エラー率（%未満）', 'err', 1, 0.1)}${num('目標人数（人以上）', 'tgt', 50)}</div>
-      <label class="check"><input type="checkbox" id="auto" checked>エラー率が10%を超えたら自動で停止する</label></section>
     <section><h2>監視するPod</h2>${targets.map(t => `<label class="check"><input type="checkbox" class="target" value="${t.id}" checked>${esc(t.name)}（${roles[t.role]}、${esc(t.namespace)}）</label>`).join('')
       || '<p class="muted">登録がありません。監視なしで実行します。</p>'}
       ${disks.map(d => `<label class="check"><input type="checkbox" class="disk" value="${d.id}" checked>ディスク：${esc(d.name)}（${esc(d.namespace)}）</label>`).join('')}
@@ -1819,10 +1841,15 @@ async function aiPanel(r) {
   });
   run.onclick = guard(async () => {
     run.disabled = true;
-    box.innerHTML = '<p class="muted">評価しています。数分かかることがあります…</p>';
+    // 経過の秒数は読み上げの対象にしない
+    box.innerHTML = '<p class="aiWait"><span class="spinner" aria-hidden="true"></span><span>評価しています。数分かかることがあります…</span><span class="muted" aria-hidden="true"></span></p>';
+    const elapsed = box.querySelector('.aiWait .muted'), started = Date.now();
+    const tick = () => { elapsed.textContent = `経過 ${Math.floor((Date.now() - started) / 1000)}秒`; };
+    tick();
+    const timer = setInterval(tick, 1000);
     try {
       show((await api(`/reports/${r.id}/ai`, {method: 'POST', body: {send: true}})).review);
-    } catch (e) { box.innerHTML = ''; throw e; } finally { run.disabled = false; }
+    } catch (e) { box.innerHTML = ''; throw e; } finally { clearInterval(timer); run.disabled = false; }
   });
   const [config, saved] = await Promise.all([api('/ai'), api(`/reports/${r.id}/ai`)]);
   if (saved.review) show(saved.review);

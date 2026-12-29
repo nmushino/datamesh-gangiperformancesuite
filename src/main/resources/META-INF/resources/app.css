@@ -213,3 +213,7 @@ thead th.edge{border-left:1px solid #a9b4be}
 .miss-low{color:#8a4b00}.miss-high{color:#a4161a}
 td:has(.miss-low),.with-total tbody tr:last-child>td:has(.miss-low){background:#fde8c8}
 td:has(.miss-high),.with-total tbody tr:last-child>td:has(.miss-high){background:#f8d0cc}
+.aiWait{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.spinner{width:22px;height:22px;border-radius:50%;border:3px solid #d5deea;border-top-color:#1b57b8;animation:spin .9s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}

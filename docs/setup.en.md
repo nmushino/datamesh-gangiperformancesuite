@@ -112,7 +112,7 @@ With Java 21 and Maven, you can start without containers. Recording screen opera
 mvn quarkus:dev
 ```
 
-Open http://localhost:8089 and choose "Add example" or import a HAR. To create a HAR on your own machine:
+Open http://localhost:8089 and under "Create from a template" press "Create scenario" with "droneshop example", or import a HAR. To create a HAR on your own machine:
 
 ```bash
 npx playwright codegen --save-har=order.har http://localhost:8080

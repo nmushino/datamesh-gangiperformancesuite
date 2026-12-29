@@ -112,7 +112,7 @@ Java 21 と Maven がある環境では、コンテナを使わずに起動で�
 mvn quarkus:dev
 ```
 
-http://localhost:8089 を開き、「例を追加」するか HAR を取り込みます。自分の端末で HAR を作る場合は、次のとおりです。
+http://localhost:8089 を開き、「テンプレートから作る」で「droneshop の例」の「シナリオを作る」を押すか、HAR を取り込みます。自分の端末で HAR を作る場合は、次のとおりです。
 
 ```bash
 npx playwright codegen --save-har=order.har http://localhost:8080
