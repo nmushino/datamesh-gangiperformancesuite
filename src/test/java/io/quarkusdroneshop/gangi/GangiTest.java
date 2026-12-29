@@ -239,6 +239,15 @@ class GangiTest {
         var report = api().get("/api/reports/" + runId).then().statusCode(200).extract().jsonPath();
         assertEquals(2, report.getInt("breakUsers"), report.getString("stages"));
         assertEquals(2, report.getList("stages.users", Integer.class).get(0));
+        // 目標時間を超えても返らないまま終わった分は、成功に数えず「未返答」にする
+        config.putAll(Map.of("maxUsers", 2, "goalP95Seconds", 0.2));
+        var cutId = api().body(config).post("/api/run").then().statusCode(200).extract().jsonPath().getString("id");
+        for (int i = 0; i < 100 && !api().get("/api/run").jsonPath().getBoolean("finished"); i++) {
+            Thread.sleep(200);
+        }
+        var cut = api().get("/api/reports/" + cutId).then().statusCode(200).extract().jsonPath();
+        assertTrue(cut.getLong("stages[0].unanswered") > 0, cut.getString("stages"));
+        assertEquals(false, cut.getBoolean("stages[0].ok"));
     }
 
     @Test
@@ -600,7 +609,7 @@ class GangiTest {
     @Test
     void judgesTrends() {
         var series = java.util.stream.IntStream.range(0, 200)
-                .mapToObj(i -> new Model.Point(i, 1 + i / 10, 0, 1, 0, 0.0, 0.0, 0.0, 0.0, 0.0)).toList();
+                .mapToObj(i -> new Model.Point(i, 1 + i / 10, 0, 1, 0, 0.0, 0.0, 0.0, 0.0, 0.0, null, null, null, null)).toList();
         var rising = java.util.stream.IntStream.range(0, 30)
                 .mapToObj(i -> new Model.TrendPoint(i * 5, 50 + i * 0.1)).toList();
         var full = Trends.capacity("pvc", rising, 80, series);
@@ -626,10 +635,15 @@ class GangiTest {
     @Test
     void thinsLongRuns() {
         var points = java.util.stream.IntStream.range(0, 10_000)
-                .mapToObj(i -> new Model.Point(i, 5, i == 4321 ? 900 : 10, 2, 0, 5.0, 4.0, 12.0, 8.0, 1.0)).toList();
+                .mapToObj(i -> new Model.Point(i, 5, i == 4321 ? 900 : 10, 2, 0, 5.0, 4.0, 12.0, 8.0, 1.0, 7, 3, 1.0, 0.5)).toList();
         var thin = Thinning.series(points);
         assertEquals(true, thin.size() <= Thinning.LIMIT);
         assertEquals(900.0, thin.stream().mapToDouble(Model.Point::p95Ms).max().orElse(0));
+        assertEquals(7, thin.getFirst().connections());
+        // /proc/net/tcp の1行。相手のポート 0x1F98 は 8088、状態 01 が接続中
+        var line = "  0: 0100007F:C350 0100007F:1F98 01 00000000:00000000";
+        assertTrue(Connections.established(line, java.util.Set.of(8088)));
+        assertEquals(false, Connections.established(line.replace(" 01 ", " 06 "), java.util.Set.of(8088)));
     }
 
     static ValidatableResponse export(String id, String format) {

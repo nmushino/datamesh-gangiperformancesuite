@@ -175,7 +175,17 @@ function loadCharts(points, {goal, pk, pn, requests, failed, runs, pageViews}) {
       tips: tips(q => [...response.map(l => [l.label, seconds(q[l.key]), l.color]), ['件数', num(q.rps) + '件/秒', '#94a3b8'], ['累計', '約' + num(q.sum) + '件', '#94a3b8'], users(q)])})}
     ${timeChart('処理件数・エラーとユーザー数（件/秒）', p, {unit: '件/秒', lines: through,
       count: `合計 ${num(requests)}件${failed == null ? '' : `（成功 ${num(requests - failed)}件、失敗 ${num(failed)}件）`}${pageViews == null ? '' : `　ページビュー ${num(pageViews)}件`}`,
-      tips: tips(q => [['処理件数', num(q.rps) + '件/秒', '#1baf7a'], ['累計', '約' + num(q.sum) + '件', '#1baf7a'], ...(q.pv == null ? [] : [['ページビュー', num(q.pv) + '件/秒', '#7b4fc9']]), ['エラー', num(q.errorRps) + '件/秒', '#d03b3b'], ['エラー率', num(q.errorPercent) + '%', '#d03b3b'], users(q)])})}</div>`;
+      tips: tips(q => [['処理件数', num(q.rps) + '件/秒', '#1baf7a'], ['累計', '約' + num(q.sum) + '件', '#1baf7a'], ...(q.pv == null ? [] : [['ページビュー', num(q.pv) + '件/秒', '#7b4fc9']]), ['エラー', num(q.errorRps) + '件/秒', '#d03b3b'], ['エラー率', num(q.errorPercent) + '%', '#d03b3b'], users(q)])})}
+    ${p.some(q => q.waiting != null) ? connectionCharts(p, users) : ''}</div>`;
+}
+/* 負荷をかける側の同時接続と、送受信した本文の量。記録の無い以前のレポートでは出さない */
+function connectionCharts(p, users) {
+  const chart = (title, unit, lines) => timeChart(title, p, {unit, lines,
+    tips: p.map(q => [clock(q.second), [...lines.map(l => [l.label, q[l.key] == null ? '値なし' : num(q[l.key]) + unit, l.color]), users(q)]])});
+  return chart('同時接続数とユーザー数（本）', '本', [{key: 'connections', label: '開いている接続', color: '#257de0', fill: true},
+      {key: 'waiting', label: '応答待ち', color: '#d98a00'}])
+    + chart('送受信量とユーザー数（MB/秒）', 'MB/秒', [{key: 'receivedMb', label: '受信', color: '#1baf7a', fill: true},
+      {key: 'sentMb', label: '送信', color: '#7b4fc9'}]);
 }
 
 /* 実行中の画面は1秒ごとに描き直すので、マウスの位置を覚えておいて出し直す */
@@ -601,9 +611,9 @@ function reportHtml(r, actions = '', base = null) {
         <p class="muted">準備の時間も含む全体の値です。${byDisplay ? `画面を開くリクエストは表示の p${pn}、それ以外はレスポンスの p${pn} で判定し、緑は目標内、オレンジは超過が${window.gangiFeatures.missPercent}%未満、赤は${window.gangiFeatures.missPercent}%以上の超過です。` : `p${pn} の緑は目標内、オレンジは超過が${window.gangiFeatures.missPercent}%未満、赤は${window.gangiFeatures.missPercent}%以上の超過です。`}${r.render ? '「表示」はブラウザで画面の表示が完了するまでの時間で、画面を開かないリクエストは「—」です。' : ''}</p></section>
         ${renderResults(r)}`)}
     ${pane('stages', `<section><h2>負荷レベルごとの結果</h2>${table([...(r.limit || c.mode === 'spike' ? ['区分'] : []), 'ユーザー', '秒', 'リクエスト', '件/秒', '平均', `p${pn}`, ...(r.render ? [`表示 p${pn}`] : []), 'エラー率', '判定'], r.stages.map(s => [
-        ...(r.limit || c.mode === 'spike' ? [esc(s.phase)] : []), s.users + '人', Math.round(s.seconds), num(s.requests), s.rps, sec(s.avgMs) + '秒', s.displayJudged ? sec(s[pk]) + '秒' : `<span class="${grade(s[pk], c.goalP95Seconds)}">${sec(s[pk])}秒</span>`,
+        ...(r.limit || c.mode === 'spike' ? [esc(s.phase)] : []), s.users + '人', Math.round(s.seconds), num(s.requests) + (s.unanswered ? `<div class="muted">未返答 ${num(s.unanswered)}件</div>` : ''), s.rps, sec(s.avgMs) + '秒', s.displayJudged ? sec(s[pk]) + '秒' : `<span class="${grade(s[pk], c.goalP95Seconds)}">${sec(s[pk])}秒</span>`,
         ...(r.render ? [s.displayMs == null ? '<span class="muted">未測定</span>' : s.displayJudged ? `<span class="${grade(s.displayMs, c.goalP95Seconds)}">${sec(s.displayMs)}秒</span>` : sec(s.displayMs) + '秒 ' + reference] : []),
-        s.errorPercent + '%', s.ok ? '<span class="good">目標内</span>' : `<span class="bad">▲ 超過</span>${s.over ? `<div class="muted">${esc(s.over)}</div>` : ''}`]))}</section>`)}
+        s.unanswered >= s.requests ? '—' : s.errorPercent + '%', s.ok ? '<span class="good">目標内</span>' : `<span class="bad">▲ 超過</span>${s.over ? `<div class="muted">${esc(s.over)}</div>` : ''}`]))}</section>`)}
     ${r.monitors.length ? pane('pods', `<section><h2>限界の原因</h2><p>${esc(r.cause)}</p>
         ${r.durationSeconds < 120 ? '<p class="muted">監視値の更新は数十秒おきのため、短いテストでは負荷が値に反映されないことがあります。</p>' : ''}
         ${monitorTable(r)}</section>

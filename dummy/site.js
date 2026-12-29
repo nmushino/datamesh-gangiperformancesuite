@@ -16,12 +16,18 @@ const waiting = [];
 let busy = 0;
 
 // 同時に処理できる件数を制限して、人数を増やすと待ちが出るようにする
-async function work() {
+// 相手が待つのをやめた（接続を閉じた）分は処理しない。残すと、次のテストまで行列が続く
+async function work(res) {
   while (busy >= settings.slots) await new Promise(r => waiting.push(r));
+  if (res.destroyed) {
+    waiting.shift()?.();
+    return false;
+  }
   busy++;
   await new Promise(r => setTimeout(r, settings.delayMs * (0.6 + Math.random() * 0.8)));
   busy--;
   waiting.shift()?.();
+  return !res.destroyed;
 }
 
 const esc = v => String(v).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -122,7 +128,7 @@ http.createServer(async (req, res) => {
       // 違反するデータは、item が無い
       return json(200, found.bad ? {orderId, status: 'ready'} : {orderId, item: found.item, status: 'ready'});
     }
-    await work();
+    if (!await work(res)) return;
     if (req.method === 'GET' && pathname === '/') {
       const formId = 'f' + crypto.randomInt(1e8, 1e9);
       forms.add(formId);

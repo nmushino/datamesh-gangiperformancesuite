@@ -1266,4 +1266,11 @@ window.GANGI_EN = [
 ["最大ユーザー数の上限（人）", "Maximum users allowed"],
 ["最大ユーザー数の上限は1〜100000人で指定してください", "Specify a maximum between 1 and 100000 users"],
 ["最大ユーザー数の上限は {} 人です（設定画面の「テストの上限」で変えられます）", "The maximum is {} users (change it under \"Test limits\" in Settings)"],
+["未返答 {}件","{} unanswered"],
+["同時接続数とユーザー数（本）", "Open connections and users"],
+["開いている接続", "Open connections"],
+["応答待ち", "Awaiting response"],
+["送受信量とユーザー数（MB/秒）", "Data transfer (MB/s) and users"],
+["受信", "Received"],
+["送信", "Sent"],
 ];

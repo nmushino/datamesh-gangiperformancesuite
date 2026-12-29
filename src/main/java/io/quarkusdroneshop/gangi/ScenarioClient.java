@@ -24,7 +24,22 @@ final class ScenarioClient {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** status は応答が無ければ 0。 */
-    record Result(boolean ok, long nanos, String error, int status, boolean page) {
+    record Result(boolean ok, long nanos, String error, int status, boolean page, long sentBytes,
+            long receivedBytes) {
+    }
+
+    /** UTF-8 にしたときのバイト数。 */
+    private static long bytes(String text) {
+        if (text == null) {
+            return 0;
+        }
+        long n = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            // サロゲートは2文字で4バイト
+            n += c < 0x80 ? 1 : c < 0x800 || Character.isSurrogate(c) ? 2 : 3;
+        }
+        return n;
     }
 
     private final HttpClient http;
@@ -92,11 +107,12 @@ final class ScenarioClient {
             // ページビュー: 成功した応答のうち、画面の HTML
             boolean page = response.statusCode() / 100 == 2
                     && response.headers().firstValue("content-type").orElse("").contains("text/html");
-            return new Result(error == null, nanos, error, response.statusCode(), page);
+            return new Result(error == null, nanos, error, response.statusCode(), page, bytes(body),
+                    bytes(response.body()));
         } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             long nanos = started == 0 ? 0 : System.nanoTime() - started;
             var message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            return new Result(false, nanos, message, 0, false);
+            return new Result(false, nanos, message, 0, false, 0, 0);
         }
     }
 

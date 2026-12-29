@@ -136,7 +136,7 @@ public final class Model {
 
     public record Stage(int users, double seconds, long requests, double rps, double avgMs, double p95Ms,
             double errorPercent, boolean ok, String phase, String over, Double p90Ms, Double displayMs,
-            Boolean displayJudged) {
+            Boolean displayJudged, Long unanswered) {
     }
 
     /** 追加した項目は、以前に保存したレポートでは null。 */
@@ -150,7 +150,8 @@ public final class Model {
     }
 
     public record Point(int second, int users, double p95Ms, double rps, double errorPercent, Double avgMs,
-            Double p50Ms, Double p99Ms, Double p90Ms, Double pv) {
+            Double p50Ms, Double p99Ms, Double p90Ms, Double pv, Integer connections, Integer waiting, Double receivedMb,
+            Double sentMb) {
     }
 
     /** シナリオごとの結果。runs は最後まで実行したか、失敗で打ち切った回数。weight は指定した割合（%）。 */

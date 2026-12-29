@@ -31,9 +31,20 @@ final class Thinning {
                     part.stream().mapToDouble(Model.Point::p99Ms).max().orElse(0),
                     part.stream().mapToDouble(Model.Point::p90Ms).max().orElse(0),
                     part.stream().anyMatch(p -> p.pv() == null) ? null
-                            : Stats.round(part.stream().mapToDouble(Model.Point::pv).average().orElse(0))));
+                            : Stats.round(part.stream().mapToDouble(Model.Point::pv).average().orElse(0)),
+                    peak(part, Model.Point::connections), peak(part, Model.Point::waiting),
+                    mean(part, Model.Point::receivedMb), mean(part, Model.Point::sentMb)));
         }
         return out;
+    }
+
+    private static Integer peak(List<Model.Point> part, java.util.function.Function<Model.Point, Integer> value) {
+        return part.stream().map(value).filter(v -> v != null).max(Integer::compare).orElse(null);
+    }
+
+    private static Double mean(List<Model.Point> part, java.util.function.Function<Model.Point, Double> value) {
+        var found = part.stream().map(value).filter(v -> v != null).mapToDouble(Double::doubleValue).average();
+        return found.isPresent() ? Stats.round(found.getAsDouble()) : null;
     }
 
     /** 監視の値は等間隔に選ぶ（最大値は間引く前に求めてある）。 */

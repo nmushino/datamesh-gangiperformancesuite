@@ -4,6 +4,36 @@
 
 [← Back to README](../README.en.md)
 
+## Connections and data transfer
+
+The report plots these against the number of virtual users:
+
+- **Open connections:** connections the load generator holds open to the target ports, and requests awaiting a response.
+  Connections are reused, so there are fewer of them than virtual users. The limit to one destination is the number of
+  usable local ports (about 28,000 by default on Linux). Connections are recorded when running in a Linux container.
+- **Data transfer:** size of the bodies sent and received (MB/s). Headers and encryption are not included, so real
+  bandwidth use is higher.
+
+## Load generation limit (reference)
+
+In the environment below, **the estimated limit was about 49,000 virtual users**. At about 49,000 users Gangi was killed for
+running out of memory (OOM), with the Java process using about 3.5 GB. For stable runs, we recommend **up to 40,000 users**.
+
+| Item | Value |
+|---|---|
+| OS | macOS 27.3.1 (26C91) |
+| CPU | Apple M4 Pro |
+| Podman machine | 6 CPU cores, 6 GB memory (shared with other containers) |
+| Target | The practice dummy shop on the same machine (about 100 ms per request, 1000 handled at once) |
+| Scenario | 3 steps (open page, order, check order); think time about 3.7-11 s, 0.8-2.3 s and 0.5-1.5 s |
+| Ramp | 500 users about every 10 s |
+
+- At 20,500 users: about 6,500 requests/s, p95 response about 0.14 s, about 700 open connections.
+- 49,000 is calculated from the elapsed time and the ramp. Reports are saved when a test ends, so the run that was killed
+  left no record.
+- The limit depends on the scenario (think time, response size), how fast the target answers and the memory available.
+  Before a large run, step up gradually in your own environment.
+
 ## Maximum user limit
 
 By default a test can use up to 2000 users. Change it (1 to 100000) under "Test limits" in Settings. The startup default is

@@ -26,6 +26,8 @@ public class LoadRun {
         final Stats stats = new Stats();
         /** この段の間に返ってきた件数。件/秒はこれで出す（stats は送った段に数えるため）。 */
         final LongAdder done = new LongAdder();
+        /** テストの終了時にまだ返っていなかった件数。stats には遅い応答として入る。 */
+        final LongAdder unanswered = new LongAdder();
         final Map<Integer, Stats> byStep = new ConcurrentHashMap<>();
 
         void add(int step, long nanos, boolean ok) {
@@ -91,6 +93,8 @@ public class LoadRun {
     private volatile Segment current;
     private volatile Stats interval = new Stats();
     private final LongAdder intervalPages = new LongAdder();
+    private final LongAdder intervalReceived = new LongAdder();
+    private final LongAdder intervalSent = new LongAdder();
     private final LongAdder totalPages = new LongAdder();
     private volatile int target;
     private volatile boolean running = true;
@@ -448,6 +452,12 @@ public class LoadRun {
         }
     }
 
+    private java.util.Set<Integer> targetPorts() {
+        return parts.stream().map(Part::base)
+                .map(u -> u.getPort() > 0 ? u.getPort() : "https".equalsIgnoreCase(u.getScheme()) ? 443 : 80)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
     /** 直近10秒（from 以降）のエラー率が10%を超えたか。 */
     private boolean errorsOver(int from) {
         double requests = 0;
@@ -465,7 +475,9 @@ public class LoadRun {
         series.add(new Model.Point((int) ((System.nanoTime() - startNanos) / 1_000_000_000L), target,
                 stats.p95Ms(), Stats.round(stats.requests() / seconds), stats.errorPercent(), stats.avgMs(),
                 stats.percentileMs(50), stats.percentileMs(99), stats.percentileMs(90),
-                Stats.round(intervalPages.sumThenReset() / seconds)));
+                Stats.round(intervalPages.sumThenReset() / seconds), Connections.open(targetPorts()), inFlight.size(),
+                Stats.round(intervalReceived.sumThenReset() / 1e6 / seconds),
+                Stats.round(intervalSent.sumThenReset() / 1e6 / seconds)));
         if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {
             cpuMax = Math.max(cpuMax, os.getProcessCpuLoad() * 100);
         }
@@ -518,6 +530,7 @@ public class LoadRun {
                     var segment = sentIn(pending[0]);
                     if (segment != null && pending[0] >= segment.measureFrom && now - pending[0] > goal(step) * 1e9) {
                         segment.add(step, now - pending[0], true);
+                        segment.unanswered.increment();
                     }
                 }
             }
@@ -578,6 +591,8 @@ public class LoadRun {
                         segment.add(s, result.nanos(), result.ok());
                     }
                     interval.add(result.nanos(), result.ok());
+                    intervalReceived.add(result.receivedBytes());
+                    intervalSent.add(result.sentBytes());
                     if (result.page()) {
                         intervalPages.increment();
                         totalPages.increment();
@@ -732,11 +747,18 @@ public class LoadRun {
         var seconds = Math.max(0.001, s.seconds());
         double p95 = s.stats.p95Ms();
         double error = s.stats.errorPercent();
+        // 返っていない分は成否が分からないので、エラー率は返った分で出す
+        long unanswered = s.unanswered.sum();
+        long answered = s.stats.requests() - unanswered;
+        if (unanswered > 0 && answered > 0) {
+            error = Stats.round(error * s.stats.requests() / answered);
+        }
         var shown = displayed(s).values().stream().flatMap(List::stream).toList();
         return new Model.Stage(s.users, Stats.round(seconds), s.stats.requests(),
                 Stats.round((byRamp() ? s.done.sum() : s.stats.requests()) / seconds), s.stats.avgMs(), p95, error,
                 passes(s), s.phase, String.join("、", over(s)), s.stats.percentileMs(90),
-                shown.isEmpty() ? null : RenderMonitor.percentile(shown, config.percentile()), !enough(s).isEmpty());
+                shown.isEmpty() ? null : RenderMonitor.percentile(shown, config.percentile()), !enough(s).isEmpty(),
+                unanswered > 0 ? unanswered : null);
     }
 
     public record Status(String id, String scenarioName, boolean running, boolean finished, boolean hold, int users,
