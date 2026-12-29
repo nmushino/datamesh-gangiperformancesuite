@@ -8,6 +8,10 @@
 # 手元のブラウザから shop と keycloak を開くには、podman.sh up のときに選んでおく（ポートは Pod を作るときに決まる）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# podman.sh と同じく、指定が無ければ deploy/local.env を読む
+if [ -z "${GANGI_DUMMIES+x}" ] && [ -f deploy/local.env ]; then
+  . deploy/local.env
+fi
 action="${1:-up}"
 [ $# -gt 0 ] && shift
 names="${*:-}"
@@ -18,6 +22,19 @@ names="${names//,/ }"
 [[ " $names " == *" all "* ]] && names="shop quarkus keycloak"
 [[ " $names " == *" keycloak "* && $action == up && " $names " != *" shop "* ]] && names="shop $names"
 
+case "$action" in
+  up | down) ;;
+  *) echo "使い方: $0 up|down [shop] [quarkus] [keycloak]" >&2; exit 1 ;;
+esac
+if [ -z "${names// /}" ]; then
+  echo "起動するダミー環境が指定されていません。例: $0 up shop keycloak（または deploy/local.env に GANGI_DUMMIES を書く）" >&2
+  exit 1
+fi
+if [ "$action" = up ] && ! podman pod exists gangi; then
+  echo "Gangi が起動していません。先に deploy/podman.sh up を実行してください。" >&2
+  exit 1
+fi
+
 for name in $names; do
   case "$name" in
     shop | quarkus | keycloak) ;;
@@ -27,7 +44,7 @@ done
 
 for name in $names; do
   podman rm -f "gangi-$([ "$name" = shop ] && echo dummy || echo "$name")" >/dev/null 2>&1 || true
-  [ "$action" = down ] && continue
+  [ "$action" = down ] && { echo "停止しました: $name"; continue; }
   case "$name" in
     shop)
       podman run -d --pod gangi --name gangi-dummy -v "$PWD/dummy/shop:/dummy:ro,z" \
