@@ -1375,7 +1375,7 @@ html = f"""<!DOCTYPE html>
 <body>
 <aside class="sidebar">
   <div class="sidebar-logo">
-    <div class="project">Quarkus Droneshop</div>
+    <div class="project">Datamesh</div>
     <div class="module">{PROJECT_NAME}</div>
     <div class="date">{now_str}</div>
   </div>
