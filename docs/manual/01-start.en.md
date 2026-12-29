@@ -9,7 +9,7 @@
 On a machine with Podman, run this in the repository (on macOS, run `podman machine start` first).
 
 ```bash
-deploy/podman.sh up
+GANGI_DUMMIES=shop deploy/podman.sh up
 ```
 
 | Screen | URL |

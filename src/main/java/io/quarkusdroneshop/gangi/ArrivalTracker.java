@@ -34,11 +34,11 @@ final class ArrivalTracker {
     }
 
     /** 実行中の画面に出す、1回の記録。件/秒は前の記録からの分、p95Ms はその間に届いたものが無ければ null。 */
-    public record LivePoint(int second, int users, double arrived, double lost, Double p95Ms) {
+    public record LivePoint(int second, int users, double arrived, double lost, Double valueMs) {
     }
 
     /** 実行中の画面に出す、データプロダクトごとの到着状況。error は一番新しい未着の理由。 */
-    public record Live(String product, long checked, long arrived, long lost, long pending, long skipped, double p95Ms,
+    public record Live(String product, long checked, long arrived, long lost, long pending, long skipped, int percentile, double valueMs,
             double sloSeconds, double maxLostPercent, String error, List<LivePoint> points) {
     }
 
@@ -74,7 +74,11 @@ final class ArrivalTracker {
     private final Map<String, Long> errors;
     private volatile boolean closed;
 
-    ArrivalTracker(HttpClient http, List<Model.Step> steps, Map<String, Long> errors) {
+    /** 到達時間の評価に使う値。テストで選んだパーセンタイル。 */
+    private final int percentile;
+
+    ArrivalTracker(HttpClient http, List<Model.Step> steps, Map<String, Long> errors, int percentile) {
+        this.percentile = percentile;
         this.http = http;
         this.errors = errors;
         for (var step : steps) {
@@ -272,7 +276,7 @@ final class ArrivalTracker {
             synchronized (p) {
                 long arrived = p.interval.requests();
                 p.history.add(new LivePoint(second, users, Stats.round(arrived / seconds),
-                        Stats.round(p.intervalLost / seconds), arrived == 0 ? null : p.interval.p95Ms()));
+                        Stats.round(p.intervalLost / seconds), arrived == 0 ? null : p.interval.percentileMs(percentile)));
                 p.interval = new Stats();
                 p.intervalLost = 0;
                 if (p.history.size() > Thinning.LIMIT) {
@@ -287,7 +291,7 @@ final class ArrivalTracker {
         products.forEach((name, p) -> {
             synchronized (p) {
                 out.add(new Live(name, p.arrived + p.lost, p.arrived, p.lost, p.pending, p.skipped,
-                        p.arrived == 0 ? 0 : p.latency.percentileMs(95), p.sloSeconds, p.maxLostPercent, p.error,
+                        percentile, p.arrived == 0 ? 0 : p.latency.percentileMs(percentile), p.sloSeconds, p.maxLostPercent, p.error,
                         List.copyOf(p.history)));
             }
         });
@@ -307,18 +311,21 @@ final class ArrivalTracker {
                 long checked = p.arrived + p.lost;
                 double lostPercent = checked == 0 ? 0 : Stats.round(100.0 * p.lost / checked);
                 var latency = p.latency.summary(name, 0);
+                double value = p.latency.percentileMs(percentile);
                 boolean passed = p.arrived > 0 && lostPercent <= p.maxLostPercent
-                        && latency.p95Ms() <= p.sloSeconds * 1000 && (!p.noDuplicates || p.duplicates == 0)
+                        && value <= p.sloSeconds * 1000 && (!p.noDuplicates || p.duplicates == 0)
                         && p.violations == 0;
                 var hops = new ArrayList<Model.HopStat>();
                 for (int i = 0; i < p.points.size(); i++) {
                     var total = p.fromSend.get(i);
                     hops.add(new Model.HopStat(p.points.get(i), total.requests(), total.percentileMs(50),
-                            total.p95Ms(), p.segment.get(i).p95Ms()));
+                            total.p95Ms(), p.segment.get(i).p95Ms(), total.percentileMs(percentile),
+                            p.segment.get(i).percentileMs(percentile)));
                 }
                 out.add(new Model.ProductStat(name, checked, p.arrived, p.lost, lostPercent, p.duplicates, p.skipped,
                         latency.p50Ms(), latency.p95Ms(), latency.maxMs(), p.sloSeconds, p.maxLostPercent,
-                        p.noDuplicates, passed, hops, p.contract, p.validated, p.violations, List.copyOf(p.samples)));
+                        p.noDuplicates, passed, hops, p.contract, p.validated, p.violations, List.copyOf(p.samples),
+                        percentile, value));
             }
         });
         return out;

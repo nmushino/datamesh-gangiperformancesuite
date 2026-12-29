@@ -469,7 +469,7 @@ async function edit(id) {
   const arrivalHtml = a => `<details class="arrival mesh" ${a ? 'open' : ''}><summary>データ到達の確認（任意）</summary>
     <p class="muted">このステップが成功したあと、下の URL を問い合わせて、データが現れるまでの時間を測ります。URL を空にすると確認しません。</p>
     <div class="stepRow arrivalTo">${field('データプロダクト名', 'aProduct', a?.product || '')}${field('確認する URL（パス、または登録ドメインのURL）', 'aUrl', a?.url || '')}${field('含まれていれば到着とする文字', 'aExpect', a?.expectText || '')}</div>
-    <div class="stepRow arrivalSlo">${field('到達時間の基準 p95（秒以内）', 'aSlo', a?.sloSeconds ?? 5)}${field('欠落の基準（%以内）', 'aLost', a?.maxLostPercent ?? 0)}${field('待つ時間の上限（秒）', 'aTimeout', a?.timeoutSeconds ?? 30)}
+    <div class="stepRow arrivalSlo">${field('到達時間の基準（秒以内。テストの p90 / p95 で判定）', 'aSlo', a?.sloSeconds ?? 5)}${field('欠落の基準（%以内）', 'aLost', a?.maxLostPercent ?? 0)}${field('待つ時間の上限（秒）', 'aTimeout', a?.timeoutSeconds ?? 30)}
       <label class="check"><input type="checkbox" class="aDup" ${a?.noDuplicates ? 'checked' : ''}>重複を不合格にする</label></div>
     ${area('途中の地点（任意。1行に「地点名 URL 含まれる文字」、通る順）', 'aHops', (a?.hops || []).map(h => `${h.name} ${h.url} ${h.expectText || ''}`.trim()).join('\n'), 2)}
     <div class="stepRow arrivalSchema">${field('契約のスキーマの URL（任意。Avro か JSON Schema）', 'aSchema', a?.schemaUrl || '')}${field('応答の中でレコードがある場所（例 data.0、空欄は全体）', 'aRoot', a?.schemaRoot || '')}</div>
@@ -1451,7 +1451,7 @@ function arrivalLive(list) {
     return [esc(a.product), num(a.checked), num(a.arrived),
       lost > a.maxLostPercent ? `<span class="ng">${num(a.lost)}（${lost.toFixed(1)}%）</span>` : num(a.lost),
       num(a.pending) + (a.skipped ? `<div class="muted">確認していない ${num(a.skipped)}件</div>` : ''),
-      a.arrived ? `<span class="${a.p95Ms > a.sloSeconds * 1000 ? 'ng' : ''}">${sec(a.p95Ms)}</span><div class="muted">基準 ${a.sloSeconds}秒</div>` : '—',
+      a.arrived ? `<span class="${a.valueMs > a.sloSeconds * 1000 ? 'ng' : ''}">p${a.percentile} ${sec(a.valueMs)}</span><div class="muted">基準 ${a.sloSeconds}秒</div>` : '—',
       a.error ? esc(a.error) : '—'];
   });
   const charts = list.map(a => {
@@ -1459,16 +1459,16 @@ function arrivalLive(list) {
     if (!p.length) return '';
     // 到着の無い秒は0秒ではないので、線は直前の値でつなぎ、値の表示は「—」にする。最初の到着より前は描かない
     let held = null;
-    const filled = p.map(q => ({...q, p95Line: held = q.p95Ms ?? held}));
-    const timed = filled.slice(Math.max(0, filled.findIndex(q => q.p95Line != null)));
+    const filled = p.map(q => ({...q, line: held = q.valueMs ?? held}));
+    const timed = filled.slice(Math.max(0, filled.findIndex(q => q.line != null)));
     const chart = (title, unit, points, lines, goal) => timeChart(title, points, {unit, lines, goal,
       tips: points.map(q => [clock(q.second), [...lines.map(l => [l.label, q[l.tip || l.key] == null ? '—' : num(q[l.tip || l.key] / (l.scale || 1)) + unit, l.color]),
         ['ユーザー数', q.users + '人', USERS_COLOR]]])});
     return `<h3 class="usageName" style="margin:24px 0 8px">${esc(a.product)}</h3><div class="cols timeCharts">
       ${chart('到着の件数とユーザー数（件/秒）', '件/秒', p, [{key: 'arrived', label: '到着', color: '#1baf7a', fill: true}, {key: 'lost', label: '未着', color: '#d03b3b', fill: true}])}
-      ${chart('到達時間 p95 とユーザー数（秒）', '秒', timed, [{key: 'p95Line', tip: 'p95Ms', label: '到達時間 p95', color: '#f47230', scale: 1000, fill: true}], a.sloSeconds)}</div>`;
+      ${chart(`到達時間 p${a.percentile} とユーザー数（秒）`, '秒', timed, [{key: 'line', tip: 'valueMs', label: `到達時間 p${a.percentile}`, color: '#f47230', scale: 1000, fill: true}], a.sloSeconds)}</div>`;
   }).join('');
-  return `<div class="mesh"><section style="margin-top:24px"><h2>データの到着</h2>${table(['データプロダクト', '確認した件数', '到着', '未着', '確認中', '到達時間 p95', '未着の理由（最新）'], rows)}</section>${charts}</div>`;
+  return `<div class="mesh"><section style="margin-top:24px"><h2>データの到着</h2>${table(['データプロダクト', '確認した件数', '到着', '未着', '確認中', '到達時間', '未着の理由（最新）'], rows)}</section>${charts}</div>`;
 }
 
 async function running() {

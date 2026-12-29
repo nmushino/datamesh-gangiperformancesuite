@@ -40,7 +40,7 @@ oc apply -f deploy/external-monitor.yaml
 
 ### 手元で試す
 
-`deploy/quarkus-demo.sh up` で、指標を公開するダミーの Quarkus アプリを同じ Pod に起動します。このアプリは
+`deploy/dummy.sh up quarkus` で、指標を公開するダミーの Quarkus アプリを同じ Pod に起動します。このアプリは
 クラスタ API の代わりも返すので、次のように登録すると試せます。
 
 1. 「設定」のクラスタに、名前 `demo`、API の URL `http://localhost:8091`、トークンは任意の文字（確認されません）を登録します。

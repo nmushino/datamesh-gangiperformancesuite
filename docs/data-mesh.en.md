@@ -36,7 +36,7 @@ and the time from sending until it appears is measured.
 | Criteria | p95 within 5 seconds, 0% loss |
 
 The "Running" screen shows, per data product, the number checked, arrived, not arrived and still being checked, the arrival
-time p95, the latest reason for non-arrival, and their trend.
+time (at the p90 / p95 chosen for the test), the latest reason for non-arrival, and their trend.
 
 If the scenario opens the order status page after ordering, you can set this up without typing. After "Apply values" has turned
 the order number into `${orderId}`, press "Use as arrival check" on the status step: the URL to check is filled in on the step

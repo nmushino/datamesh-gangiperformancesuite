@@ -162,8 +162,11 @@ public final class Model {
     public record ProductStat(String name, long checked, long arrived, long lost, double lostPercent,
             long duplicates, long skipped, double p50Ms, double p95Ms, double maxMs, double sloSeconds,
             double maxLostPercent, boolean noDuplicates, boolean passed, List<HopStat> hops, Boolean contract, Long validated,
-            Long violations, List<String> samples) {
+            Long violations, List<String> samples, Integer percentile, Double valueMs) {
         public ProductStat {
+            // 到達時間の評価値は、テストで選んだパーセンタイル。以前のレポートは p95
+            percentile = percentile == null ? 95 : percentile;
+            valueMs = valueMs == null ? p95Ms : valueMs;
             // 以前に保存したレポートには、契約の項目が無い
             contract = contract != null && contract;
             validated = validated == null ? 0L : validated;
@@ -174,7 +177,12 @@ public final class Model {
     }
 
     /** 地点ごとの時間。segmentP95Ms は直前の地点からの時間。 */
-    public record HopStat(String name, long arrived, double p50Ms, double p95Ms, double segmentP95Ms) {
+    public record HopStat(String name, long arrived, double p50Ms, double p95Ms, double segmentP95Ms,
+            Double valueMs, Double segmentMs) {
+        public HopStat {
+            valueMs = valueMs == null ? p95Ms : valueMs;
+            segmentMs = segmentMs == null ? segmentP95Ms : segmentMs;
+        }
     }
 
     /** コンシューマーラグの取得元。url は Kafka Exporter の /metrics か、Prometheus の問い合わせ URL。 */

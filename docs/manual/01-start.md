@@ -9,7 +9,7 @@
 Podman がある端末で、リポジトリの場所から次を実行します（macOS は先に `podman machine start`）。
 
 ```bash
-deploy/podman.sh up
+GANGI_DUMMIES=shop deploy/podman.sh up
 ```
 
 | 画面 | URL |

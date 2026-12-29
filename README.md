@@ -98,7 +98,8 @@ flowchart LR
 deploy/podman.sh up
 ```
 
-画面は http://localhost:8089 、練習用のダミー店は http://localhost:8088 です。止めるときは `deploy/podman.sh down` です。
+画面は http://localhost:8089 です。止めるときは `deploy/podman.sh down` です。
+練習用の[ダミー環境](docs/setup.md#ダミー環境)は、指定したときだけ起動します（`GANGI_DUMMIES=shop deploy/podman.sh up` で、ダミー店が http://localhost:8088 ）。
 OpenShift で動かす手順、ログイン、環境変数は [構築と運用](docs/setup.md) を見てください。
 
 ## 使う順番
@@ -109,6 +110,7 @@ OpenShift で動かす手順、ログイン、環境変数は [構築と運用](
 
 「ドメイン登録」→「シナリオ作成」（ドメインを選んで作る）→「テスト実行」。登録していないドメインのシナリオは保存できません。
 `deploy/podman.sh up` の既定では、固定のドメインはありません。ダミー店を使うときも `localhost` を登録してください。
+Keycloak でログインする対象の書き方は、[Keycloak でログインする](docs/scenarios.md#keycloak-でログインする) にあります。
 
 ## 制限
 

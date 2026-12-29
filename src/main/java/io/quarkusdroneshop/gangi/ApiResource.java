@@ -271,7 +271,8 @@ public class ApiResource {
             s.steps().forEach(step -> steps.add(Preview.dry(s, step, vars)));
         } else {
             try (var http = ScenarioClient.newHttpClient()) {
-                var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars);
+                guard.checkStepHosts(s.steps());
+                var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(s.steps());
                 client.capture = true;
                 for (var step : s.steps()) {
                     client.last = null;
@@ -305,7 +306,8 @@ public class ApiResource {
         }
         var found = new LinkedHashMap<String, Choices.Field>();
         try (var http = ScenarioClient.newHttpClient()) {
-            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars);
+            guard.checkStepHosts(s.steps());
+            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(s.steps());
             client.capture = true;
             for (var step : s.steps()) {
                 if (!step.method().equals("GET")) {
@@ -335,7 +337,8 @@ public class ApiResource {
         vars.put("iteration", "1");
         var results = new ArrayList<Trial>();
         try (var http = ScenarioClient.newHttpClient()) {
-            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars);
+            guard.checkStepHosts(s.steps());
+            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(s.steps());
             guard.checkArrivals(s.steps());
             for (var step : s.steps()) {
                 long sent = System.nanoTime();
@@ -375,8 +378,8 @@ public class ApiResource {
         }
         for (var step : s.steps()) {
             if (step.method() == null || !step.method().matches("GET|POST|PUT|PATCH|DELETE|HEAD")
-                    || step.path() == null || !step.path().startsWith("/")) {
-                throw new IllegalArgumentException("ステップのメソッドとパス（/ 始まり）を確認してください: " + step.name());
+                    || step.path() == null || !step.path().matches("(?i)(/|https?://|\\$\\{).*")) {
+                throw new IllegalArgumentException("ステップのメソッドとパス（/ か http(s):// 始まり）を確認してください: " + step.name());
             }
             if (step.extracts() != null) {
                 step.extracts().forEach(e -> ScenarioClient.checkExtract(step.name(), e));
@@ -384,6 +387,7 @@ public class ApiResource {
         }
         // 登録していないドメインのシナリオは作れない
         guard.checkBase(s.baseUrl());
+        guard.checkStepHosts(s.steps());
         guard.checkArrivals(s.steps());
         var saved = new Model.Scenario(id, s.name().strip(), s.baseUrl() == null ? "" : s.baseUrl().strip(), s.steps(),
                 s.csv() == null ? "" : s.csv(), Instant.now().toString());

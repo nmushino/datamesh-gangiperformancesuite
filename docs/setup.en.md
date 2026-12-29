@@ -39,8 +39,8 @@ In the cloned repository, run:
 deploy/podman.sh up
 ```
 
-This builds the app, the recording browser and the practice dummy shop, and starts them in one Pod.
-The app is at http://localhost:8089 and the dummy shop at http://localhost:8088. The first run takes a while to pull and build images.
+This builds the app and the recording browser and starts them in one Pod (the practice [dummy environments](#dummy-environments) only when you ask).
+The app is at http://localhost:8089. The first run takes a while to pull and build images.
 Use the same command to update. To stop (data is kept):
 
 ```bash
@@ -120,11 +120,26 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 
 Requests can be sent to `GANGI_ALLOWED_HOSTS` (fixed) and to domains registered on the "Domains" screen.
 
-## Practice dummy shop
+## Dummy environments
 
-`deploy/podman.sh up` also starts a practice dummy shop (`dummy/site.js`). Open it at http://localhost:8088 and use
-`http://localhost:8088` as the scenario target URL. On `/admin` you can change processing time, concurrency and failure rate.
-The dummy shop pages are in Japanese.
+Environments for trying things locally. None starts by default. Choose with `GANGI_DUMMIES` (several as in `shop,quarkus`; `all` for every one).
+
+| Name | What it is | URL | Folder |
+|---|---|---|---|
+| `shop` | Practice dummy shop (pages in Japanese) | http://localhost:8088 | `dummy/shop/` |
+| `quarkus` | App exposing [Quarkus metrics](monitoring.en.md#quarkus-metrics) | http://localhost:8091 (inside the Pod only) | `dummy/quarkus/` |
+| `keycloak` | For trying [Keycloak sign-in](scenarios.en.md#signing-in-with-keycloak) (starts the shop too) | http://localhost:8180 | `dummy/keycloak/` |
+
+```bash
+GANGI_DUMMIES=shop,keycloak deploy/podman.sh up
+```
+
+To avoid giving it every time, copy `deploy/local.env.example` to `deploy/local.env`.
+To add one later use `deploy/dummy.sh up quarkus`; to stop one, `deploy/dummy.sh down keycloak`.
+The ports you can open from your own browser (8088, 8180) are only those chosen at `podman.sh up`.
+
+On the shop's `/admin` you can change processing time, concurrency and failure rate.
+Keycloak uses up to 1 GB of memory, so stop it when measuring the load limit. No dummy environment is created on OpenShift.
 
 ## Reset
 

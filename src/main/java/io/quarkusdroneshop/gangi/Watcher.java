@@ -23,11 +23,11 @@ final class Watcher {
     private volatile boolean running = true;
     private Thread thread;
 
-    Watcher(Model.Scenario scenario, URI base, HttpClient http) {
+    Watcher(Model.Scenario scenario, URI base, HttpClient http, int percentile) {
         this.scenario = scenario;
         this.base = base;
         this.http = http;
-        this.arrivals = new ArrivalTracker(http, scenario.steps(), errors);
+        this.arrivals = new ArrivalTracker(http, scenario.steps(), errors, percentile);
     }
 
     void start() {
@@ -41,7 +41,7 @@ final class Watcher {
                     }
                     vars.put("vu", "1");
                     vars.put("iteration", String.valueOf(iteration));
-                    iterate(new ScenarioClient(http, base, vars));
+                    iterate(new ScenarioClient(http, base, vars).allow(scenario.steps()));
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

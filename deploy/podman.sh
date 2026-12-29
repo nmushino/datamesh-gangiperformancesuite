@@ -7,9 +7,15 @@
 #   GANGI_PASSWORD       設定すると Basic 認証 (ユーザー名 gangi)
 #   GANGI_PORT           手元のポート (既定 8089)
 #   GANGI_DUMMY_PORT     練習用ダミー店のポート (既定 8088)
+#   GANGI_DUMMIES        起動するダミー環境 (shop,quarkus,keycloak か all。既定は起動しない)
+# 毎回指定しない場合は、deploy/local.env に書く (例: deploy/local.env.example)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 POD=gangi
+if [ -z "${GANGI_DUMMIES+x}" ] && [ -f deploy/local.env ]; then
+  . deploy/local.env
+fi
+export GANGI_DUMMIES="${GANGI_DUMMIES:-}"
 PORT="${GANGI_PORT:-8089}"
 DUMMY="${GANGI_DUMMY_PORT:-8088}"
 HOSTS="${GANGI_ALLOWED_HOSTS:--}"
@@ -20,16 +26,17 @@ case "${1:-up}" in
     podman build -t localhost/gangi-recorder:latest recorder
     podman pod rm -f "$POD" >/dev/null 2>&1 || true
     # 手元からだけ使えるように 127.0.0.1 で公開する。記録用ブラウザは Pod の中だけ
-    podman pod create --name "$POD" -p "127.0.0.1:${PORT}:8089" -p "127.0.0.1:${DUMMY}:8088" >/dev/null
-    # 練習用のダミー店。記録用ブラウザと負荷をかける側からは http://localhost:8088
-    podman run -d --pod "$POD" --name gangi-dummy -v "$PWD/dummy:/dummy:ro,z" localhost/gangi-recorder:latest node /dummy/site.js >/dev/null
+    ports=(-p "127.0.0.1:${PORT}:8089")
+    [[ "$GANGI_DUMMIES" =~ shop|keycloak|all ]] && ports+=(-p "127.0.0.1:${DUMMY}:8088")
+    [[ "$GANGI_DUMMIES" =~ keycloak|all ]] && ports+=(-p "127.0.0.1:8180:8180")
+    podman pod create --name "$POD" "${ports[@]}" >/dev/null
     podman run -d --pod "$POD" --name gangi-recorder --shm-size=512m localhost/gangi-recorder:latest >/dev/null
     # パスワードは値をコマンドラインに出さず、環境変数の名前だけを渡す
     podman run -d --pod "$POD" --name gangi-app -v gangi-data:/deployments/data \
       -e "GANGI_ALLOWED_HOSTS=${HOSTS}" ${GANGI_PASSWORD:+-e GANGI_PASSWORD} \
       $(compgen -e | grep '^GANGI_SECRET_' | sed 's/^/-e /') localhost/gangi:latest >/dev/null
     echo "Gangi Performance Suite: http://localhost:${PORT}"
-    echo "ダミー店:    http://localhost:${DUMMY}"
+    [ -z "$GANGI_DUMMIES" ] || deploy/dummy.sh up
     ;;
   down)
     podman pod rm -f "$POD"

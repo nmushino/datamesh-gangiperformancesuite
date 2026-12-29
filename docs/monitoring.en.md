@@ -40,7 +40,7 @@ This permission allows GET on any port of a Pod, so do not add it if you do not 
 
 ### Try it locally
 
-`deploy/quarkus-demo.sh up` starts a dummy Quarkus app that exposes metrics in the same Pod. It also imitates the cluster
+`deploy/dummy.sh up quarkus` starts a dummy Quarkus app that exposes metrics in the same Pod. It also imitates the cluster
 API, so you can try it as follows.
 
 1. In "Settings", register a cluster named `demo` with API URL `http://localhost:8091` and any token (it is not checked).

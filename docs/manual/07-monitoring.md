@@ -19,7 +19,7 @@
 
 ![監視Pod の結果](images/report-pod.png)
 
-画面の値は、ダミーの Quarkus アプリ（`deploy/quarkus-demo.sh up`）のものです。
+画面の値は、ダミーの Quarkus アプリ（`deploy/dummy.sh up quarkus`）のものです。
 
 ## ディスクの監視
 

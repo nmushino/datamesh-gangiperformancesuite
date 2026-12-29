@@ -98,7 +98,8 @@ All you need is Podman (on macOS, run `podman machine start` first).
 deploy/podman.sh up
 ```
 
-The app is at http://localhost:8089 and the practice dummy shop at http://localhost:8088. Stop with `deploy/podman.sh down`.
+The screen is at http://localhost:8089. Stop it with `deploy/podman.sh down`.
+The practice [dummy environments](docs/setup.en.md#dummy-environments) start only when you ask (`GANGI_DUMMIES=shop deploy/podman.sh up` puts the dummy shop at http://localhost:8088).
 For OpenShift, sign-in and environment variables, see [Setup and operation](docs/setup.en.md).
 
 ## Order of use
@@ -109,6 +110,7 @@ The bell in the header reports when scheduled runs start and finish, and their r
 
 "Domains" → "New scenario" (choose a domain) → "Run test". A scenario for an unregistered domain cannot be saved.
 `deploy/podman.sh up` has no fixed domain by default, so register `localhost` to use the dummy shop.
+For targets that sign in through Keycloak, see [Signing in with Keycloak](docs/scenarios.en.md#signing-in-with-keycloak).
 
 ## Limitations
 

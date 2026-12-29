@@ -14,6 +14,9 @@ const orders = new Map();
 const forms = new Set();
 const waiting = [];
 let busy = 0;
+// ログインを試す Keycloak。指定したときだけ、ログインの要る画面と API を出す
+const KEYCLOAK = process.env.KEYCLOAK_URL ? process.env.KEYCLOAK_URL + '/realms/gangi/protocol/openid-connect' : '';
+const sessions = new Map();
 
 // 同時に処理できる件数を制限して、人数を増やすと待ちが出るようにする
 // 相手が待つのをやめた（接続を閉じた）分は処理しない。残すと、次のテストまで行列が続く
@@ -47,6 +50,41 @@ async function form(req) {
     if (body.length > 10_000) throw new Error('too large');
   }
   return new URLSearchParams(body);
+}
+
+/* Keycloak でログインする画面と API。処理したら true */
+async function secure(req, res, pathname, json) {
+  // API: アクセストークンを Keycloak に確かめてから返す
+  if (pathname === '/secure/api/profile') {
+    const authorization = req.headers.authorization;
+    const info = authorization ? await fetch(KEYCLOAK + '/userinfo', {headers: {authorization}}) : null;
+    if (!info?.ok) json(401, {error: 'unauthorized'});
+    else json(200, {user: (await info.json()).preferred_username, status: 'ok'});
+    return true;
+  }
+  // 画面: Keycloak から戻ったら、コードをトークンに換えてセッションを作る
+  const redirect = `http://${req.headers.host}/callback`;
+  if (pathname === '/callback') {
+    const code = new URL(req.url, 'http://dummy').searchParams.get('code') || '';
+    const token = await fetch(KEYCLOAK + '/token', {method: 'POST',
+      body: new URLSearchParams({grant_type: 'authorization_code', client_id: 'gangi-dummy', code, redirect_uri: redirect})});
+    if (!token.ok) {
+      send(res, 401, page('ログインできません', '<p>認可コードが無効です。</p>'));
+      return true;
+    }
+    const id = crypto.randomUUID();
+    sessions.set(id, true);
+    if (sessions.size > 100_000) sessions.delete(sessions.keys().next().value);
+    send(res, 302, '', {Location: '/mypage', 'Set-Cookie': `dummy_session=${id}; Path=/; HttpOnly`});
+    return true;
+  }
+  if (pathname === '/mypage') {
+    const id = /(?:^|; )dummy_session=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+    if (sessions.has(id)) send(res, 200, page('マイページ', '<p>ログインしています。</p>'));
+    else send(res, 302, '', {Location: `${KEYCLOAK}/auth?client_id=gangi-dummy&response_type=code&scope=openid&redirect_uri=${encodeURIComponent(redirect)}`});
+    return true;
+  }
+  return false;
 }
 
 http.createServer(async (req, res) => {
@@ -129,6 +167,7 @@ http.createServer(async (req, res) => {
       return json(200, found.bad ? {orderId, status: 'ready'} : {orderId, item: found.item, status: 'ready'});
     }
     if (!await work(res)) return;
+    if (KEYCLOAK && await secure(req, res, pathname, json)) return;
     if (req.method === 'GET' && pathname === '/') {
       const formId = 'f' + crypto.randomInt(1e8, 1e9);
       forms.add(formId);

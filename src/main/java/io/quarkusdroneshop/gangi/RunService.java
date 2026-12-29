@@ -84,6 +84,7 @@ public class RunService {
         var watched = c.watchIds().stream().map(id -> {
             var scenario = store.get("scenarios", id, Model.Scenario.class);
             guard.checkArrivals(scenario.steps());
+            guard.checkStepHosts(scenario.steps());
             return java.util.Map.entry(scenario, guard.checkBase(scenario.baseUrl()));
         }).toList();
         var lagRequest = lagRequest(c.lag());
@@ -174,6 +175,7 @@ public class RunService {
             var scenario = dataMesh ? saved : new Model.Scenario(saved.id(), saved.name(), saved.baseUrl(),
                     saved.steps().stream().map(Model.Step::withoutArrival).toList(), saved.csv(), saved.updatedAt());
             guard.checkArrivals(scenario.steps());
+            guard.checkStepHosts(scenario.steps());
             return new LoadRun.Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight());
         }).toList();
     }

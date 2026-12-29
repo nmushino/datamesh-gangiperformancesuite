@@ -19,7 +19,7 @@ Select them on the test screen and the values appear in the report.
 
 ![Monitored Pod results](images/en/report-pod.png)
 
-The values shown come from the dummy Quarkus app (`deploy/quarkus-demo.sh up`).
+The values shown come from the dummy Quarkus app (`deploy/dummy.sh up quarkus`).
 
 ## Disk monitoring
 

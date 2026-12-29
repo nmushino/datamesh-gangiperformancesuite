@@ -687,15 +687,15 @@ function productResults(r) {
   const list = r.products || [];
   if (!list.length) return '';
   const judged = (value, ok) => `<span class="${ok ? 'good' : 'bad'}">${value}</span>`;
-  return `<section class="mesh"><h2>データの到達目標（SLO）</h2><p class="muted">送ったデータが、時間内に漏れなく届いたかを判定します。</p>${table(['データプロダクト', '判定', '到達時間 p95', '到達時間 p50 / 最大', '到達 / 確認', '欠落', '重複'], list.map(p => [
+  return `<section class="mesh"><h2>データの到達目標（SLO）</h2><p class="muted">送ったデータが、時間内に漏れなく届いたかを判定します。</p>${table(['データプロダクト', '判定', `到達時間 p${list[0].percentile || 95}`, '到達時間 p50 / 最大', '到達 / 確認', '欠落', '重複'], list.map(p => [
     esc(p.name), p.passed ? '<span class="st st-ok">✓ 達成</span>' : '<span class="st st-ng">✕ 未達</span>',
-    p.arrived ? judged(sec(p.p95Ms) + '秒', p.p95Ms <= p.sloSeconds * 1000) + `<div class="muted">基準 ${p.sloSeconds}秒</div>` : '—',
+    p.arrived ? judged(sec(p.valueMs ?? p.p95Ms) + '秒', (p.valueMs ?? p.p95Ms) <= p.sloSeconds * 1000) + `<div class="muted">基準 ${p.sloSeconds}秒</div>` : '—',
     p.arrived ? `${sec(p.p50Ms)}秒 / ${sec(p.maxMs)}秒` : '—', `${num(p.arrived)} / ${num(p.checked)}`,
     judged(`${num(p.lost)}件（${p.lostPercent}%）`, p.lostPercent <= p.maxLostPercent) + `<div class="muted">基準 ${p.maxLostPercent}%</div>`,
     p.noDuplicates ? judged(num(p.duplicates) + '件', !p.duplicates) : num(p.duplicates) + '件']))}
-    ${list.filter(p => p.hops.length).map(p => `<h3>${esc(p.name)}：地点ごとの到達時間</h3>${table(['地点', '届いた件数', '送信から p50', '送信から p95', '直前の地点から p95'], p.hops.map(h => [
-      esc(h.name), num(h.arrived), h.arrived ? sec(h.p50Ms) + '秒' : '—', h.arrived ? sec(h.p95Ms) + '秒' : '—',
-      h.arrived ? (h.segmentP95Ms === Math.max(...p.hops.map(x => x.segmentP95Ms)) ? `<span class="bad">${sec(h.segmentP95Ms)}秒（最も遅い区間）</span>` : sec(h.segmentP95Ms) + '秒') : '—']))}`).join('')}
+    ${list.filter(p => p.hops.length).map(p => `<h3>${esc(p.name)}：地点ごとの到達時間</h3>${table(['地点', '届いた件数', '送信から p50', `送信から p${p.percentile || 95}`, `直前の地点から p${p.percentile || 95}`], p.hops.map(h => [
+      esc(h.name), num(h.arrived), h.arrived ? sec(h.p50Ms) + '秒' : '—', h.arrived ? sec(h.valueMs ?? h.p95Ms) + '秒' : '—',
+      h.arrived ? ((h.segmentMs ?? h.segmentP95Ms) === Math.max(...p.hops.map(x => x.segmentMs ?? x.segmentP95Ms)) ? `<span class="bad">${sec(h.segmentMs ?? h.segmentP95Ms)}秒（最も遅い区間）</span>` : sec(h.segmentMs ?? h.segmentP95Ms) + '秒') : '—']))}`).join('')}
     ${list.filter(p => p.contract).map(p => `<p><b>${esc(p.name)} の契約</b>　${p.violations ? `<span class="st st-ng">✕ 違反 ${num(p.violations)} / ${num(p.validated)}件</span> <span class="muted">${esc(p.samples.join('、'))}</span>` : `<span class="st st-ok">✓ 違反なし（${num(p.validated)}件）</span>`}</p>`).join('')}
     <p class="muted">到達時間は、送信してから確認できるまでの時間です（問い合わせは0.1〜1秒おきのため、その分の誤差があります）。${list.some(p => p.skipped) ? `同時に確認できる数を超えるなどで、${num(list.reduce((n, p) => n + p.skipped, 0))}件は確認していません。` : ''}</p></section>`;
 }

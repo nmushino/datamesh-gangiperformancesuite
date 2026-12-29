@@ -118,6 +118,15 @@ public class TargetGuard {
     }
 
     /** base にパスをつなぐ。差し込み後のパスで別ホストへ向くものは拒否する。 */
+    /** パスに URL を書いたステップは、登録したドメインに限る。ホストに差し込みは使えない。 */
+    void checkStepHosts(java.util.List<Model.Step> steps) {
+        for (var step : steps) {
+            if (step.path() != null && step.path().matches("(?i)https?://.*")) {
+                checkLookup(step.path(), step.name());
+            }
+        }
+    }
+
     /** 到達確認の URL を検査する。パスはそのまま、URL は登録したドメインに限り、ホストに差し込みは使えない。 */
     void checkArrivals(java.util.List<Model.Step> steps) {
         for (var step : steps) {

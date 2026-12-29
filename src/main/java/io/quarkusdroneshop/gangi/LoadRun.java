@@ -140,7 +140,7 @@ public class LoadRun {
             names.add(mixed ? scenario.name() + " " + Math.round(100.0 * parts.get(i).weight() / total) + "%"
                     : scenario.name());
         }
-        this.arrivals = new ArrivalTracker(http, steps, errors);
+        this.arrivals = new ArrivalTracker(http, steps, errors, config.percentile());
         this.name = String.join(" + ", names);
         this.runs = java.util.stream.Stream.generate(LongAdder::new).limit(parts.size()).toArray(LongAdder[]::new);
         this.failures = java.util.stream.Stream.generate(LongAdder::new).limit(parts.size()).toArray(LongAdder[]::new);
@@ -153,7 +153,7 @@ public class LoadRun {
     }
 
     void watch(Model.Scenario scenario, URI base) {
-        watchers.add(new Watcher(scenario, base, http));
+        watchers.add(new Watcher(scenario, base, http, config.percentile()));
     }
 
     void lag(java.net.http.HttpRequest request) {
@@ -570,7 +570,7 @@ public class LoadRun {
                 }
                 vars.put("vu", String.valueOf(index + 1));
                 vars.put("iteration", String.valueOf(iteration));
-                var client = new ScenarioClient(http, part.base(), vars);
+                var client = new ScenarioClient(http, part.base(), vars).allow(part.scenario().steps());
                 for (int n = 0; n < part.scenario().steps().size() && running && index < target; n++) {
                     var step = part.scenario().steps().get(n);
                     int s = offsets[chosen] + n;

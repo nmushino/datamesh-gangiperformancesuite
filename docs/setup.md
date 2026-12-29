@@ -39,8 +39,8 @@ Pod を監視する権限の付け方は、[監視](monitoring.md#pod-監視の�
 deploy/podman.sh up
 ```
 
-本体、記録用ブラウザ、練習用のダミー店の3つをビルドして、1 つの Pod で起動します。
-画面は http://localhost:8089 、ダミー店は http://localhost:8088 です。初回はイメージの取得とビルドに時間がかかります。
+本体と記録用ブラウザをビルドして、1 つの Pod で起動します（練習用の[ダミー環境](#ダミー環境)は、指定したときだけ）。
+画面は http://localhost:8089 です。初回はイメージの取得とビルドに時間がかかります。
 更新するときも同じコマンドです。止めるときは次を実行します。データは残ります。
 
 ```bash
@@ -120,10 +120,26 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 
 送信できるホストは、`GANGI_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
 
-## 練習用のダミー店
+## ダミー環境
 
-`deploy/podman.sh up` は、練習用のダミー店 (`dummy/site.js`) も起動します。手元のブラウザでは http://localhost:8088、
-シナリオの対象 URL には `http://localhost:8088` を指定します。`/admin` で処理時間、同時処理数、失敗の割合を変えられます。
+手元で試すための環境です。既定では起動しません。使うものを `GANGI_DUMMIES` で選びます（`shop,quarkus` のように複数、`all` は全部）。
+
+| 名前 | 内容 | URL | フォルダ |
+|---|---|---|---|
+| `shop` | 練習用のダミー店 | http://localhost:8088 | `dummy/shop/` |
+| `quarkus` | [Quarkus の指標](monitoring.md#quarkus-の指標)を出すアプリ | http://localhost:8091（Pod の中だけ） | `dummy/quarkus/` |
+| `keycloak` | [Keycloak のログイン](scenarios.md#keycloak-でログインする)を試す（ダミー店も起動） | http://localhost:8180 | `dummy/keycloak/` |
+
+```bash
+GANGI_DUMMIES=shop,keycloak deploy/podman.sh up
+```
+
+毎回指定しない場合は、`deploy/local.env.example` を `deploy/local.env` にコピーして書きます。
+起動した後で足すときは `deploy/dummy.sh up quarkus`、止めるときは `deploy/dummy.sh down keycloak` です。
+ただし、手元のブラウザから開くポート（8088、8180）は、`podman.sh up` で選んだ分だけです。
+
+ダミー店の `/admin` で、処理時間、同時処理数、失敗の割合を変えられます。
+Keycloak はメモリを 1GB まで使います。負荷の限界を測るときは止めてください。OpenShift にはダミー環境を作りません。
 
 ## 初期化
 

@@ -33,7 +33,7 @@ final class Catalog {
         var out = new StringBuilder()
                 .append(p.passed() ? "SLO 達成" : "SLO 未達").append("（").append(r.startedAt()).append(" の負荷テスト、")
                 .append(r.scenarioName()).append("）\n")
-                .append("到達時間 p95 ").append(Stats.round(p.p95Ms() / 1000)).append(" 秒（基準 ").append(p.sloSeconds())
+                .append("到達時間 p").append(p.percentile()).append(' ').append(Stats.round(p.valueMs() / 1000)).append(" 秒（基準 ").append(p.sloSeconds())
                 .append(" 秒）、欠落 ").append(p.lost()).append(" / ").append(p.checked()).append(" 件（基準 ")
                 .append(p.maxLostPercent()).append("%）、重複 ").append(p.duplicates()).append(" 件");
         if (p.contract()) {

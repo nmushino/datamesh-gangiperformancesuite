@@ -1,0 +1,68 @@
+{
+  "format": "gangi-scenario",
+  "version": 1,
+  "name": "Keycloak の画面でログイン",
+  "baseUrl": "http://localhost:8088",
+  "steps": [
+    {
+      "name": "ログイン画面",
+      "method": "GET",
+      "path": "http://localhost:8180/realms/gangi/protocol/openid-connect/auth?client_id=gangi-dummy&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A8088%2Fcallback",
+      "headers": {},
+      "body": "",
+      "extracts": [
+        {
+          "name": "action",
+          "type": "regex",
+          "expr": "<form[^>]*id=\"kc-form-login\"[^>]*action=\"([^\"]+)\""
+        }
+      ],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "200"
+    },
+    {
+      "name": "ログイン",
+      "method": "POST",
+      "path": "${action}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "username=${user}&password=${password}&credentialId=",
+      "extracts": [
+        {
+          "name": "callback",
+          "type": "header",
+          "expr": "location"
+        }
+      ],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "302"
+    },
+    {
+      "name": "戻り先",
+      "method": "GET",
+      "path": "${callback}",
+      "headers": {},
+      "body": "",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "302"
+    },
+    {
+      "name": "マイページ",
+      "method": "GET",
+      "path": "/mypage",
+      "headers": {},
+      "body": "",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "200",
+      "expectText": "ログインしています"
+    }
+  ],
+  "csv": "user,password\ndemo,demo-local-only\n"
+}

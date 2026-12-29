@@ -10,6 +10,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -42,12 +44,17 @@ final class ScenarioClient {
         return n;
     }
 
+    private static final Pattern WHOLE = Pattern.compile("\\$\\{([^}]+)}");
+
     private final HttpClient http;
     private final URI base;
     private final Map<String, String> vars;
     /** 最初に渡された値（CSV の列など）。同じ名前の取り出しより優先する。 */
     private final Set<String> given;
-    private final Map<String, String> cookies = new LinkedHashMap<>();
+    /** Cookie はホストごとに持つ。ログイン先（Keycloak など）の分を、対象に送らない。 */
+    private final Map<String, Map<String, String>> cookies = new LinkedHashMap<>();
+    /** シナリオに URL で書いた宛先。対象のほかに送ってよいのは、ここだけ。 */
+    private Set<String> origins = Set.of();
 
     /** プレビュー用に、直前に送った内容と受けた内容を残す。負荷試験では使わない。 */
     record Exchange(String url, Map<String, String> headers, String body, String response, boolean html) {
@@ -63,6 +70,38 @@ final class ScenarioClient {
         this.given = Set.copyOf(vars.keySet());
     }
 
+    ScenarioClient allow(List<Model.Step> steps) {
+        origins = steps.stream().map(Model.Step::path).filter(p -> p != null && p.matches("(?i)https?://.*"))
+                .map(ScenarioClient::origin).collect(Collectors.toSet());
+        return this;
+    }
+
+    private static String origin(String url) {
+        return url.replaceFirst("^([a-zA-Z]+://[^/?#]*).*$", "$1").toLowerCase(Locale.ROOT);
+    }
+
+    /** ステップの宛先。/ で始まるパスは対象、URL は対象かシナリオに書いた宛先に限る。 */
+    private URI destination(String path) {
+        var whole = path == null ? null : WHOLE.matcher(path);
+        var value = whole != null && whole.matches() ? vars.get(whole.group(1)) : null;
+        // パス全体が取り出した URL（ログイン画面の送信先や Location）のときは、そのまま使う
+        var url = value != null && value.matches("(?i)(https?://|/).*") ? value.replace("&amp;", "&")
+                : path == null ? null : Templates.apply(path, urlVars());
+        if (url == null || !url.matches("(?i)https?://.*")) {
+            return TargetGuard.resolve(base, url);
+        }
+        var origin = origin(url);
+        if (!origin.equals(origin(base.toString())) && !origins.contains(origin)) {
+            throw new IllegalStateException("対象外のホストへは送れません（送り先は、いずれかのステップのパスに URL で書いてください）: " + origin);
+        }
+        return URI.create(url.replace(" ", "%20"));
+    }
+
+    private String cookieHeader(URI uri) {
+        return cookies.getOrDefault(uri.getHost().toLowerCase(Locale.ROOT), Map.of()).entrySet().stream()
+                .map(c -> c.getKey() + "=" + c.getValue()).collect(Collectors.joining("; "));
+    }
+
     static HttpClient newHttpClient() {
         // リダイレクトは追わない（記録した通信を1件ずつ再生する）
         return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
@@ -72,7 +111,7 @@ final class ScenarioClient {
     Result execute(Model.Step step) throws InterruptedException {
         long started = 0;
         try {
-            var builder = HttpRequest.newBuilder(TargetGuard.resolve(base, Templates.apply(step.path(), urlVars())))
+            var builder = HttpRequest.newBuilder(destination(step.path()))
                     .timeout(Duration.ofSeconds(30));
             var body = Templates.apply(step.body(), bodyVars(step));
             builder.method(step.method(), body == null || body.isEmpty() ? HttpRequest.BodyPublishers.noBody()
@@ -84,9 +123,9 @@ final class ScenarioClient {
                     }
                 }
             }
-            if (!cookies.isEmpty()) {
-                builder.header("Cookie", cookies.entrySet().stream().map(c -> c.getKey() + "=" + c.getValue())
-                        .collect(Collectors.joining("; ")));
+            var cookie = cookieHeader(builder.copy().build().uri());
+            if (!cookie.isEmpty()) {
+                builder.header("Cookie", cookie);
             }
             var request = builder.build();
             if (capture) {
@@ -143,9 +182,9 @@ final class ScenarioClient {
             }
         });
         // Cookie は、シナリオの対象と同じ相手にだけ送る
-        if (!cookies.isEmpty() && base.getAuthority().equalsIgnoreCase(uri.getAuthority())) {
-            builder.header("Cookie", cookies.entrySet().stream().map(c -> c.getKey() + "=" + c.getValue())
-                    .collect(Collectors.joining("; ")));
+        var cookie = cookieHeader(uri);
+        if (!cookie.isEmpty() && base.getAuthority().equalsIgnoreCase(uri.getAuthority())) {
+            builder.header("Cookie", cookie);
         }
         return builder.build();
     }
@@ -183,14 +222,15 @@ final class ScenarioClient {
     }
 
     private void storeCookies(HttpResponse<String> response) {
+        var jar = cookies.computeIfAbsent(response.uri().getHost().toLowerCase(Locale.ROOT), h -> new LinkedHashMap<>());
         for (var header : response.headers().allValues("set-cookie")) {
             try {
                 for (var c : HttpCookie.parse(header)) {
                     if (c.getMaxAge() == 0 || c.getValue().isEmpty()) {
-                        cookies.remove(c.getName());
+                        jar.remove(c.getName());
                         vars.remove("cookie." + c.getName());
                     } else {
-                        cookies.put(c.getName(), c.getValue());
+                        jar.put(c.getName(), c.getValue());
                         vars.put("cookie." + c.getName(), c.getValue());
                     }
                 }
