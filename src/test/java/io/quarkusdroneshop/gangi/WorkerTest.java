@@ -64,6 +64,8 @@ class WorkerTest {
         command.put("stop", true);
         controller().body(command).post("/worker/run/r1").then().statusCode(200).body("delta.errors.size()",
                 equalTo(0));
-        controller().body(command).post("/worker/run/r1").then().statusCode(409);
+        // 止めた後も、到達確認の結果を返せるように指示は受け付ける。知らないテストは拒む
+        controller().body(command).post("/worker/run/r1").then().statusCode(200).body("checking", equalTo(0));
+        controller().body(command).post("/worker/run/other").then().statusCode(409);
     }
 }

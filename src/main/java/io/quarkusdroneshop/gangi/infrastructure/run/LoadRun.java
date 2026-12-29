@@ -129,7 +129,8 @@ public class LoadRun {
             this.load = new LocalLoad(generator, tally, judge);
         } else {
             var plans = parts.stream().map(p -> new Protocol.PartPlan(p.scenario(), p.weight())).toList();
-            this.load = new RemoteLoad(workers, new Protocol.Plan(id, config, plans, hosts, 0, 1), tally);
+            this.load = new RemoteLoad(workers, new Protocol.Plan(id, config, plans, hosts, 0, 1), tally, arrivals,
+                    orderIds);
         }
     }
 
@@ -173,11 +174,17 @@ public class LoadRun {
     /** 欠落を調べるために、取り出した注文番号を覚える。SQL に入れるので、使える文字を限る。 */
     private void remember(ScenarioClient client) {
         if (products != null && products.needsOrderIds() && orderIds.size() < 5000) {
-            var value = client.var(config.orderIdVar());
-            if (value != null && value.matches("[A-Za-z0-9_\\-]{1,64}")) {
+            var value = orderId(client, config.orderIdVar());
+            if (value != null) {
                 orderIds.add(value);
             }
         }
+    }
+
+    /** 取り出した注文番号。SQL に入れるので、使える文字でなければ null。 */
+    static String orderId(ScenarioClient client, String var) {
+        var value = client.var(var);
+        return value != null && value.matches("[A-Za-z0-9_\\-]{1,64}") ? value : null;
     }
 
     void start() {
@@ -459,7 +466,9 @@ public class LoadRun {
         }
         List<ProductStat> arrived = List.of();
         try {
-            arrived = arrivals.finish();
+            load.awaitChecks();
+            // 負荷生成役が欠けた場合は、一部だけの到達の結果を出さない
+            arrived = load.lost() == null ? arrivals.finish() : List.of();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

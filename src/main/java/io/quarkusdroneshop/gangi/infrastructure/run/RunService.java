@@ -123,7 +123,7 @@ public class RunService {
             recorder.get("/status");
         }
         var products = c.productIds().stream().map(id -> store.get("products", id, Product.class)).toList();
-        var workers = workers(parts, products);
+        var workers = workers();
         run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorIntervalMillis), workers, guard.allowed(),
                 report -> {
             // ファイル名の順が実行順になるようにする
@@ -147,7 +147,7 @@ public class RunService {
     }
 
     /** 負荷生成役を使わないなら null。 */
-    private RemoteLoad.Workers workers(List<Part> parts, List<Product> products) {
+    private RemoteLoad.Workers workers() {
         var urls = workerUrls.orElse(List.of()).stream().map(String::strip).filter(u -> !u.isEmpty())
                 .map(java.net.URI::create).toList();
         if (urls.isEmpty()) {
@@ -155,12 +155,6 @@ public class RunService {
         }
         var token = workerToken.filter(t -> !t.isBlank()).orElseThrow(
                 () -> new IllegalStateException("負荷生成役を使うには、GANGI_WORKER_TOKEN を指定してください"));
-        boolean arrivals = parts.stream()
-                .flatMap(p -> p.scenario().steps().stream())
-                .anyMatch(s -> s.arrival() != null);
-        if (arrivals || !products.isEmpty()) {
-            throw new IllegalArgumentException("データの到達確認とデータプロダクトの評価は、負荷生成役を使う場合はまだ使えません");
-        }
         return new RemoteLoad.Workers(urls, token, mapper);
     }
 

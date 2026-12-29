@@ -11,17 +11,23 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import io.quarkusdroneshop.gangi.domain.load.Segment;
+import io.quarkusdroneshop.gangi.infrastructure.http.ArrivalTracker;
 
 /** 負荷生成役に指示を出し、結果を集める。 */
 final class RemoteLoad implements LoadSource {
     private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(RemoteLoad.class);
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final long INTERVAL_MILLIS = 200;
+    /** 到達確認の待ち時間は最大120秒なので、それより少し長く待つ。 */
+    private static final Duration CHECK_WAIT = Duration.ofSeconds(130);
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
     private final Workers workers;
     private final String runId;
     private final Tally tally;
+    private final ArrivalTracker arrivals;
+    private final Set<String> orderIds;
+    private volatile int checking;
     private int segment = -1;
     private int stagger = 1000;
     private boolean stopped;
@@ -30,10 +36,13 @@ final class RemoteLoad implements LoadSource {
     private volatile Integer connections;
     private volatile double cpu;
 
-    RemoteLoad(Workers workers, Protocol.Plan plan, Tally tally) {
+    RemoteLoad(Workers workers, Protocol.Plan plan, Tally tally, ArrivalTracker arrivals,
+            Set<String> orderIds) {
         this.workers = workers;
         this.runId = plan.runId();
         this.tally = tally;
+        this.arrivals = arrivals;
+        this.orderIds = orderIds;
         var sent = new ArrayList<CompletableFuture<HttpResponse<String>>>();
         for (int i = 0; i < workers.urls().size(); i++) {
             var mine = new Protocol.Plan(runId, plan.config(), plan.parts(), plan.hosts(), i, workers.urls().size());
@@ -70,6 +79,15 @@ final class RemoteLoad implements LoadSource {
     }
 
     @Override
+    public void awaitChecks() throws InterruptedException {
+        long deadline = System.nanoTime() + CHECK_WAIT.toNanos();
+        while (checking > 0 && lost == null && System.nanoTime() < deadline) {
+            Thread.sleep(INTERVAL_MILLIS);
+            sync(false, false, false);
+        }
+    }
+
+    @Override
     public synchronized void open(Segment opened, int staggerMillis) {
         segment = tally.segments().size() - 1;
         stagger = staggerMillis;
@@ -88,7 +106,7 @@ final class RemoteLoad implements LoadSource {
     }
 
     private synchronized void sync(boolean slow, boolean stop, boolean unanswered) {
-        if (stopped || lost != null) {
+        if (lost != null) {
             return;
         }
         var now = segment < 0 ? null : tally.segments().get(segment);
@@ -97,6 +115,7 @@ final class RemoteLoad implements LoadSource {
                 unanswered);
         var sent = workers.urls().stream().map(u -> post(u, "/worker/run/" + runId, command)).toList();
         int waiting = 0;
+        int unfinished = 0;
         Integer open = null;
         double busiest = 0;
         // 1台が失敗しても、ほかの台の結果は取り込み、止める指示も届ける
@@ -110,6 +129,9 @@ final class RemoteLoad implements LoadSource {
                 }
                 var reply = workers.mapper().readValue(response.body(), Protocol.Reply.class);
                 tally.merge(reply.delta());
+                arrivals.merge(reply.arrivals());
+                reply.orderIds().stream().filter(x -> orderIds.size() < 5000).forEach(orderIds::add);
+                unfinished += reply.checking();
                 waiting += reply.pending();
                 if (reply.connections() != null) {
                     open = (open == null ? 0 : open) + reply.connections();
@@ -123,6 +145,7 @@ final class RemoteLoad implements LoadSource {
             }
         }
         pending = waiting;
+        checking = unfinished;
         connections = open;
         cpu = busiest;
     }

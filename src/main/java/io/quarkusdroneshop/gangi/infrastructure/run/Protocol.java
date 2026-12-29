@@ -3,6 +3,7 @@ package io.quarkusdroneshop.gangi.infrastructure.run;
 import java.util.List;
 import io.quarkusdroneshop.gangi.domain.load.RunConfig;
 import io.quarkusdroneshop.gangi.domain.scenario.Scenario;
+import io.quarkusdroneshop.gangi.infrastructure.http.ArrivalTracker;
 
 /** 司令役と負荷生成役の間でやり取りする内容。 */
 public final class Protocol {
@@ -25,7 +26,8 @@ public final class Protocol {
             boolean stop, boolean unanswered) {
     }
 
-    /** 指示への返事。delta は前の返事からの分。 */
-    public record Reply(Tally.Delta delta, int pending, Integer connections, double cpu) {
+    /** 指示への返事。delta、arrivals、orderIds は前の返事からの分。checking は終わっていない到達確認の数。 */
+    public record Reply(Tally.Delta delta, List<ArrivalTracker.ProductDelta> arrivals, List<String> orderIds,
+            int checking, int pending, Integer connections, double cpu) {
     }
 }

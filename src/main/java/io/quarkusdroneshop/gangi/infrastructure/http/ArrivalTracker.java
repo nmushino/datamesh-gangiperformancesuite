@@ -16,6 +16,7 @@ import io.quarkusdroneshop.gangi.domain.dataproduct.HopStat;
 import io.quarkusdroneshop.gangi.domain.dataproduct.ProductStat;
 import io.quarkusdroneshop.gangi.domain.dataproduct.SchemaCheck;
 import io.quarkusdroneshop.gangi.domain.load.Stats;
+import io.quarkusdroneshop.gangi.domain.load.StatsDelta;
 import io.quarkusdroneshop.gangi.domain.report.Thinning;
 import io.quarkusdroneshop.gangi.domain.scenario.Step;
 
@@ -50,6 +51,16 @@ public final class ArrivalTracker {
             double sloSeconds, double maxLostPercent, String error, List<LivePoint> points) {
     }
 
+    /** 途中の地点の、前に取り出してからの分。 */
+    public record PointDelta(String name, StatsDelta fromSend, StatsDelta segment) {
+    }
+
+    /** データプロダクトの、前に取り出してからの分。pending は増減。 */
+    public record ProductDelta(String product, long arrived, long lost, long duplicates, long skipped, long validated,
+            long violations, long pending, String error, StatsDelta latency, List<PointDelta> points,
+            List<String> samples) {
+    }
+
     /** データプロダクトごとの集計。基準は、同じ名前のうち最も厳しいものを使う。 */
     private static final class ProductState {
         final Stats latency = new Stats();
@@ -68,6 +79,8 @@ public final class ArrivalTracker {
         double maxLostPercent = 100;
         boolean noDuplicates;
         long pending;
+        /** 司令役に送った時点の pending。差分を送る。 */
+        long reportedPending;
         String error;
         Stats interval = new Stats();
         long intervalLost;
@@ -260,13 +273,7 @@ public final class ArrivalTracker {
         }
         for (int i = 0; i < check.probes().size(); i++) {
             var name = check.probes().get(i).name();
-            int at = p.points.indexOf(name);
-            if (at < 0) {
-                at = p.points.size();
-                p.points.add(name);
-                p.fromSend.add(new Stats());
-                p.segment.add(new Stats());
-            }
+            int at = point(p, name);
             long time = outcome.times()[i];
             long before = i == 0 ? 0 : outcome.times()[i - 1];
             if (time >= 0) {
@@ -306,6 +313,85 @@ public final class ArrivalTracker {
             }
         });
         return out;
+    }
+
+    /** 終わっていない確認の数。 */
+    public int checking() {
+        return running.size();
+    }
+
+    /** これ以降の分は確認せず、「確認していない」に数える。 */
+    public void close() {
+        closed = true;
+    }
+
+    /** 負荷生成役が、前に取り出してからの分を司令役に送る。 */
+    public List<ProductDelta> drain() {
+        var out = new ArrayList<ProductDelta>();
+        products.forEach((name, p) -> {
+            synchronized (p) {
+                var points = new ArrayList<PointDelta>();
+                for (int i = 0; i < p.points.size(); i++) {
+                    points.add(new PointDelta(p.points.get(i), p.fromSend.get(i).drain(), p.segment.get(i).drain()));
+                }
+                out.add(new ProductDelta(name, p.arrived, p.lost, p.duplicates, p.skipped, p.validated, p.violations,
+                        p.pending - p.reportedPending, p.error, p.latency.drain(), points, List.copyOf(p.samples)));
+                p.arrived = 0;
+                p.lost = 0;
+                p.duplicates = 0;
+                p.skipped = 0;
+                p.validated = 0;
+                p.violations = 0;
+                p.reportedPending = p.pending;
+            }
+        });
+        return out;
+    }
+
+    /** 司令役が、負荷生成役の分を足す。 */
+    public void merge(List<ProductDelta> deltas) {
+        for (var d : deltas) {
+            var p = products.get(d.product());
+            synchronized (p) {
+                p.arrived += d.arrived();
+                p.lost += d.lost();
+                p.intervalLost += d.lost();
+                p.duplicates += d.duplicates();
+                p.skipped += d.skipped();
+                p.validated += d.validated();
+                p.violations += d.violations();
+                p.pending += d.pending();
+                if (d.error() != null) {
+                    p.error = d.error();
+                }
+                if (d.latency() != null) {
+                    p.latency.merge(d.latency());
+                    p.interval.merge(d.latency());
+                }
+                for (var point : d.points()) {
+                    int at = point(p, point.name());
+                    if (point.fromSend() != null) {
+                        p.fromSend.get(at).merge(point.fromSend());
+                    }
+                    if (point.segment() != null) {
+                        p.segment.get(at).merge(point.segment());
+                    }
+                }
+                d.samples().stream().filter(x -> p.samples.size() < 5).forEach(p.samples::add);
+            }
+        }
+    }
+
+    /** 地点の番号。初めての地点は足す。 */
+    private static int point(ProductState p, String name) {
+        int at = p.points.indexOf(name);
+        if (at < 0) {
+            at = p.points.size();
+            p.points.add(name);
+            p.fromSend.add(new Stats());
+            p.segment.add(new Stats());
+        }
+        return at;
     }
 
     /** テストの終わりに、確認中の分を待つ。 */

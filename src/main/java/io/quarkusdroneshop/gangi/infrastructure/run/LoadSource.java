@@ -14,6 +14,10 @@ interface LoadSource {
     /** unanswered なら、返っていない分を送った段に数えてから止める。 */
     void stop(boolean unanswered);
 
+    /** 停止の後、負荷生成役の到達確認が終わるまで待って、結果を取り込む。 */
+    default void awaitChecks() throws InterruptedException {
+    }
+
     /** 応答待ちの件数。 */
     int pending();
 

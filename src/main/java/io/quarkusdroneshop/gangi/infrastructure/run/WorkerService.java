@@ -1,10 +1,16 @@
 package io.quarkusdroneshop.gangi.infrastructure.run;
 
 import java.net.http.HttpClient;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Collectors;
 import io.quarkusdroneshop.gangi.domain.load.Segment;
 import io.quarkusdroneshop.gangi.domain.report.Judge;
+import io.quarkusdroneshop.gangi.infrastructure.http.ArrivalTracker;
 import io.quarkusdroneshop.gangi.infrastructure.http.ScenarioClient;
 import io.quarkusdroneshop.gangi.infrastructure.http.TargetGuard;
 import io.quarkusdroneshop.gangi.infrastructure.monitoring.Connections;
@@ -30,10 +36,16 @@ public class WorkerService {
         Tally tally;
         LoadGenerator generator;
         LocalLoad load;
-        java.util.Set<Integer> ports;
+        ArrivalTracker arrivals;
+        final Set<String> seenOrderIds = ConcurrentHashMap.newKeySet();
+        final Queue<String> newOrderIds = new ConcurrentLinkedQueue<>();
+        Set<Integer> ports;
         int segment = -1;
         volatile long heard = System.nanoTime();
+        /** 司令役の指示で止めた。到達確認の結果は、まだ返せる。 */
         volatile boolean stopped;
+        /** 打ち切った。指示は受け付けない。 */
+        volatile boolean halted;
     }
 
     public synchronized void prepare(Protocol.Plan plan) {
@@ -46,8 +58,21 @@ public class WorkerService {
         var next = new Job();
         next.runId = plan.runId();
         next.http = ScenarioClient.newHttpClient();
+        boolean orderIds = !plan.config().productIds().isEmpty();
+        var orderIdVar = plan.config().orderIdVar();
         next.tally = new Tally(catalogue.steps.size(), parts.size(), plan.config().mode().equals("normal"),
-                (step, client, sent) -> { });
+                (step, client, sent) -> {
+                    if (orderIds && next.seenOrderIds.size() < 5000) {
+                        var value = LoadRun.orderId(client, orderIdVar);
+                        if (value != null && next.seenOrderIds.add(value)) {
+                            next.newOrderIds.add(value);
+                        }
+                    }
+                    if (step.arrival() != null) {
+                        next.arrivals.track(step, client, sent);
+                    }
+                });
+        next.arrivals = new ArrivalTracker(next.http, catalogue.steps, next.tally.errors(), plan.config().percentile());
         next.generator = new LoadGenerator(next.http, parts, catalogue.rows, catalogue.offsets, catalogue.stepNames,
                 plan.config().thinking(), next.tally, plan.index(), plan.count());
         next.load = new LocalLoad(next.generator, next.tally,
@@ -68,7 +93,7 @@ public class WorkerService {
     }
 
     public synchronized Protocol.Reply apply(String runId, Protocol.Command command) {
-        if (job == null || !job.runId.equals(runId) || job.stopped) {
+        if (job == null || !job.runId.equals(runId) || job.halted) {
             throw new IllegalStateException("このテストは準備されていないか、停止しています");
         }
         job.heard = System.nanoTime();
@@ -84,13 +109,20 @@ public class WorkerService {
         if (command.slow()) {
             job.load.countSlowPending();
         }
-        if (command.stop()) {
+        if (command.stop() && !job.stopped) {
+            job.arrivals.close();
             job.load.stop(command.unanswered());
             job.stopped = true;
         }
-        var reply = new Protocol.Reply(job.tally.drain(), job.load.pending(), Connections.open(job.ports),
-                job.load.cpu());
-        if (job.stopped) {
+        // 確認の数を先に読む。0 なら、この後に取り出す分にすべての結果が入っている
+        int checking = job.arrivals.checking();
+        var found = new ArrayList<String>();
+        for (var value = job.newOrderIds.poll(); value != null; value = job.newOrderIds.poll()) {
+            found.add(value);
+        }
+        var reply = new Protocol.Reply(job.tally.drain(), job.arrivals.drain(), found, checking, job.load.pending(),
+                Connections.open(job.ports), job.load.cpu());
+        if (job.stopped && checking == 0) {
             job.http.shutdownNow();
         }
         return reply;
@@ -116,13 +148,14 @@ public class WorkerService {
 
     private void halt(Job target) {
         target.stopped = true;
+        target.halted = true;
         target.generator.stop();
         target.http.shutdownNow();
     }
 
     @PreDestroy
     synchronized void halt() {
-        if (job != null && !job.stopped) {
+        if (job != null) {
             halt(job);
         }
     }
