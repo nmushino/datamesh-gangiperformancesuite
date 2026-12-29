@@ -35,6 +35,11 @@ and the time from sending until it appears is measured.
 | Text that means it arrived | `ready` |
 | Criteria | p95 within 5 seconds, 0% loss |
 
+If the scenario opens the order status page after ordering, you can set this up without typing. After "Apply values" has turned
+the order number into `${orderId}`, press "Use as arrival check" on the status step: the URL to check is filled in on the step
+that took the order number. Pick the arrival text from the response with "Save, run once and show the response" (this really
+sends the order).
+
 `orderId` is extracted by the same step (for example `orderId regex 注文番号 <a href="/order/(\d+)"`; `注文番号` is the
 "order number" text on the Japanese dummy shop page). The report shows arrival time, loss and duplicates per product, and
 fails if any criterion is not met. Checks do not block virtual users and run up to 200 at a time. A limit test does not use

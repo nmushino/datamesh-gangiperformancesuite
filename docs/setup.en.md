@@ -14,7 +14,7 @@
 | Record on your own machine and import a HAR | Node.js and Playwright (`npx playwright codegen --save-har`) |
 
 Playwright is not used while applying load. No browser runs; the recorded HTTP traffic is replayed.
-So rendering and JavaScript execution time cannot be measured. HAR files obtained by other means can also be imported.
+Screen display time is [measured with the recording browser](testing.en.md#screen-display-time) only for tests that ask for it. HAR files obtained by other means can also be imported.
 
 ## Installation
 

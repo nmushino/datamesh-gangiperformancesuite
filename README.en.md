@@ -43,6 +43,53 @@ See [Why we built it](docs/why.en.md) for details.
 | | Arrival time per site, contract checks, consumer lag, impact on other domains, catalog update | [Data mesh](docs/data-mesh.en.md#checks-across-sites-and-domains) |
 | Screens and settings | Dashboard, notifications, Japanese/English, domain allowlist, bulk setup, reset | [Setup and operation](docs/setup.en.md), [Bulk setup](docs/bulk-setup.en.md) |
 
+## Required tools and environment
+
+| Feature | What you need |
+|---|---|
+| Run locally | Podman (`podman machine` on macOS). The build runs in a container, so Java need not be installed |
+| Run on OpenShift | `oc` and Keycloak for sign-in |
+| Record screen operations, measure display time | The recording browser container (`recorder/`, Playwright 1.66.1) |
+| Pod monitoring | API URL and token of the target cluster ([permissions](docs/monitoring.en.md#pod-monitoring-permissions)) |
+| Quarkus metrics, DB connection pool | `quarkus-micrometer-registry-prometheus` in the target ([monitoring](docs/monitoring.en.md#quarkus-metrics)) |
+| Data arrival check | A consumer-side API that returns the status for an order number or similar |
+| Data product evaluation | Trino, a client usable with client credentials (such as Keycloak), and a definition file |
+| Bulk setup (`script/collect-setup.py`) | Python 3, `oc`, a kubeconfig per cluster ([bulk setup](docs/bulk-setup.en.md)) |
+| Development (without containers) | Java 21, Maven (Quarkus 4.0.1) |
+
+For the environment we checked and the load limit, see [Load generation limit](docs/testing.en.md#load-generation-limit-reference).
+
+## Architecture applied to data products
+
+What is evaluated is a setup where data crosses domains only through data products (the droneshop example).
+
+```mermaid
+flowchart LR
+  G[Gangi] -->|orders and other load| W[Domain services]
+  W --> K[Kafka<br/>raw events]
+  K --> F[Flink<br/>normalize, aggregate, join]
+  F --> P[Kafka<br/>data products]
+  F --> I[(Iceberg<br/>tables)]
+  I --> T[Trino<br/>dataproducts.*]
+  G -.->|row count, delay, duplicates, loss| T
+  P --> C[Consumer API]
+  G -.->|arrival time| C
+  S[Apicurio<br/>schemas] --- P
+```
+
+| Principle | Meaning |
+|---|---|
+| Cross-domain data | Goes through data products; no direct reads of another domain's topics or databases |
+| Production | Flink builds them from domain events and writes Kafka topics and Iceberg tables |
+| Publication | Consumers read `dataproducts.*` through Trino |
+| Schemas | Managed in Apicurio Registry, kept backward compatible |
+| Sites | A Trino is registered per site (A, B, C) and each product is read from the one matching its `site` |
+
+- Gangi reads Trino, the consumer API and consumer lag. It does not read Kafka messages directly.
+- The data products to evaluate are listed in a [definition file](examples/droneshop-dataproducts.json). See [data mesh](docs/data-mesh.en.md) for the checks.
+- The practice dummy shop has no Trino, so only data arrival can be checked there.
+- The definition file and reading through Trino have not been verified on a real cluster yet.
+
 ## Getting started
 
 All you need is Podman (on macOS, run `podman machine start` first).
@@ -66,8 +113,8 @@ The bell in the header reports when scheduled runs start and finish, and their r
 ## Limitations
 
 - Load is replayed HTTP. JavaScript execution and rendering time are [measured](docs/testing.en.md#screen-display-time) with one browser user, if you ask for it. Tests that measure it are judged by display time.
-- Load is based on virtual users, so fewer requests are sent when the target slows down. Figures in the degraded range can look better than reality.
-- The DB connection pool is [recorded](docs/monitoring.en.md#database-connection-pool) only for applications that expose the Quarkus (Agroal) metrics. An arrival-rate mode and distributed load generator Pods are not available yet.
+- Load is based on virtual users, so fewer requests are sent when the target slows down. Figures in the degraded range can look better than reality, so we recommend not using them for evaluation.
+- The DB connection pool is [recorded](docs/monitoring.en.md#database-connection-pool) only for applications that expose the Quarkus (Agroal) metrics. Distributed load generator Pods are not available yet.
 - 50,000 or more virtual users are not supported in the current setup (one load generator Pod). The estimated limit in the environment we checked is about 49,000, and we recommend up to 40,000 for stable runs. See [Load generation limit](docs/testing.en.md#load-generation-limit-reference) for the conditions.
 
 ## Documentation

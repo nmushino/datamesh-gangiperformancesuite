@@ -474,7 +474,8 @@ async function edit(id) {
     ${area('途中の地点（任意。1行に「地点名 URL 含まれる文字」、通る順）', 'aHops', (a?.hops || []).map(h => `${h.name} ${h.url} ${h.expectText || ''}`.trim()).join('\n'), 2)}
     <div class="stepRow arrivalSchema">${field('契約のスキーマの URL（任意。Avro か JSON Schema）', 'aSchema', a?.schemaUrl || '')}${field('応答の中でレコードがある場所（例 data.0、空欄は全体）', 'aRoot', a?.schemaRoot || '')}</div>
     ${area('問い合わせのヘッダー（1行に「名前: 値」）', 'aHeaders', headerText(a?.headers), 2)}
-    <p class="muted stepNote">\${id} のように、このステップで取り出した値を URL と文字に差し込めます。重複は、応答の中に文字が2回以上あるかで調べます。</p></details>`;
+    <p class="muted stepNote">\${id} のように、このステップで取り出した値を URL と文字に差し込めます。重複は、応答の中に文字が2回以上あるかで調べます。</p>
+    <div class="pick"></div></details>`;
   const stepHtml = (st, open) => `<details ${open ? 'open' : ''}><summary>${esc(st.name)}　<span class="muted">${esc(st.method)} ${esc(st.path)}</span></summary>
     <div class="stepRow who">${field('名前', 'sName', st.name)}${field('メソッド', 'sMethod', st.method)}${field('パス', 'sPath', st.path)}</div>
     <div class="stepRow check5">${field('成功とするステータス', 'sStatus', st.expectStatus)}${field('応答に含む文字', 'sText', st.expectText)}
@@ -484,7 +485,7 @@ async function edit(id) {
     ${area('送信内容', 'sBody', st.body || '', 4)}
     ${area('取り出す値（1行に「名前 regex|json|header 式」）', 'sExtract', extractText(st.extracts), 2)}
     ${arrivalHtml(st.arrival)}
-    <div class="actions"><button type="button" class="remove">このステップを削除</button></div></details>`;
+    <div class="actions"><button type="button" class="toArrival mesh">到達の確認にする</button><button type="button" class="remove">このステップを削除</button></div></details>`;
   view.innerHTML = `<div><h1>シナリオの編集</h1><div class="muted">\${名前} で、CSVの列・取り出した値・\${uuid}・\${secret.名前}（環境変数 GANGI_SECRET_名前）を差し込めます。</div></div>
   <section><div class="grid"><div><label for="nm">シナリオ名</label><input id="nm" value="${esc(s.name)}"></div>
     <div><label for="bu">対象URL</label><input id="bu" value="${esc(s.baseUrl)}"></div></div></section>
@@ -501,7 +502,47 @@ async function edit(id) {
     <div class="actions"><button type="button" id="mkCsv">CSV のひな形を作る</button></div><div id="fields"></div>
     <div class="actions"><button class="primary" id="save">保存</button><button id="try">保存して1人で試す</button><button id="toPreview">保存してプレビュー</button></div>
     <div id="trial"></div></section>`;
-  const bind = () => view.querySelectorAll('.remove').forEach(b => b.onclick = () => b.closest('details').remove());
+  // 注文番号などを使う後の通信から、その値を取り出したステップの「データ到達の確認」を作る
+  const toArrival = box => {
+    const boxes = [...$('steps').children], at = boxes.indexOf(box), path = box.querySelector('.sPath').value;
+    const names = [...path.matchAll(/\$\{([^}]+)\}/g)].map(m => m[1]);
+    const extracts = d => d.querySelector('.sExtract').value.split('\n').map(l => l.trim().split(/\s+/)[0]);
+    const source = boxes.slice(0, at).find(d => extracts(d).some(n => names.includes(n)));
+    if (!source) throw new Error('パスに、前のステップで取り出した値（${orderId} など）がありません。先に「入力値を反映」を押してください');
+    const panel = source.querySelector('.arrival');
+    source.open = panel.open = true;
+    panel.querySelector('.aUrl').value = path;
+    if (!panel.querySelector('.aProduct').value) {
+      panel.querySelector('.aProduct').value = path.split('?')[0].split('/').filter(x => x && !x.includes('$')).pop() || 'data';
+    }
+    const pick = panel.querySelector('.pick');
+    pick.innerHTML = `<p class="good">確認する URL を入れました。到着とする文字を入れてください。空欄なら、応答が成功（2xx）した時点で到着とします。</p>
+      <div class="actions"><button type="button" class="showResponse">保存して1人で試し、応答を表示</button></div>`;
+    pick.querySelector('.showResponse').onclick = guard(async () => {
+      await api(`/scenarios/${id}`, {method: 'PUT', body: collect()});
+      const index = [...$('steps').children].indexOf(box);
+      const result = await api(`/scenarios/${id}/preview`, {method: 'POST', body: {row: 0, send: true, awaitStep: index}});
+      const step = result.steps[index];
+      if (!step?.response) throw new Error(`応答を取得できません${result.steps.at(-1)?.error ? '：' + result.steps.at(-1).error : ''}`);
+      const arrived = step.status >= 200 && step.status < 300;
+      pick.innerHTML = `${arrived ? '' : `<p class="ng">まだ届いていない可能性があります（HTTP ${esc(step.status ?? '—')}）。下の応答は、届く前の内容かもしれません。</p>`}<p class="muted">応答の中の、データが届いたことが分かる文字を選んでから、ボタンを押してください。</p>
+        <pre class="response" style="max-height:16em;overflow:auto;white-space:pre-wrap"></pre>
+        <div class="actions"><button type="button" class="useText">選んだ文字を使う</button></div>`;
+      const pre = pick.querySelector('pre');
+      pre.textContent = step.response;
+      pick.querySelector('.useText').onclick = guard(async () => {
+        const chosen = window.getSelection();
+        const text = chosen.anchorNode && pre.contains(chosen.anchorNode) ? String(chosen).trim() : '';
+        if (!text) throw new Error('上の応答の中で、文字を選んでください');
+        panel.querySelector('.aExpect').value = text;
+      });
+    });
+    panel.scrollIntoView({block: 'center'});
+  };
+  const bind = () => {
+    view.querySelectorAll('.remove').forEach(b => b.onclick = () => b.closest('details').remove());
+    view.querySelectorAll('.toArrival').forEach(b => b.onclick = guard(async () => toArrival(b.closest('#steps > details'))));
+  };
   bind();
   $('add').onclick = () => {
     $('steps').insertAdjacentHTML('beforeend', stepHtml({name: '新しいステップ', method: 'GET', path: '/', thinkMinMs: 1000, thinkMaxMs: 3000}, true));
@@ -1049,7 +1090,7 @@ async function test(id) {
     <p class="muted" id="kindNote">選ぶと、下の設定が入ります。あとから変更できます。</p><div class="grid">
     <label class="check"><input type="radio" name="mode" value="normal" checked>通常テスト（最大人数まで上げて終了します）</label>
     <label class="check"><input type="radio" name="mode" value="limit">限界を探す（目標を超えるまで上げ、間を絞り込みます）</label>
-    <label class="check"><input type="radio" name="mode" value="spike">スパイク（一気に増やして戻し、耐えられるか・回復するかを確かめます）</label></div></section>
+    <label class="check" style="display:none"><input type="radio" name="mode" value="spike">スパイク（一気に増やして戻し、耐えられるか・回復するかを確かめます）</label></div></section>
   <div class="cols">
     <section><h2>負荷のかけ方</h2><div class="grid">${num('開始ユーザー数', 'start', 10)}${num('最大ユーザー数', 'max', 100)}
       ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}<div id="spikeBox" hidden>${num('急増を保つ時間（秒）', 'spikeSec', 60)}</div></div>

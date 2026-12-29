@@ -255,7 +255,8 @@ public class ApiResource {
         }
     }
 
-    public record PreviewRequest(int row, boolean send) {
+    /** awaitStep は、応答が成功するまで待つステップ（0 始まり）。データが後から届く問い合わせに使う。 */
+    public record PreviewRequest(int row, boolean send, Integer awaitStep) {
     }
 
     /** CSV の行を選んで、送る内容を見る。send なら1人で実際に流す。 */
@@ -275,6 +276,13 @@ public class ApiResource {
                 for (var step : s.steps()) {
                     client.last = null;
                     var r = client.execute(step);
+                    // 問い合わせ（GET）は繰り返しても注文などが増えないので、届くまで最大10秒待つ
+                    boolean await = request.awaitStep() != null && request.awaitStep() == steps.size()
+                            && step.method().equals("GET");
+                    for (int i = 0; await && i < 10 && r.status() / 100 != 2; i++) {
+                        Thread.sleep(1000);
+                        r = client.execute(step);
+                    }
                     steps.add(Preview.sent(step, client.last, r));
                     if (!r.ok()) {
                         break;
