@@ -70,6 +70,16 @@ class GangiTest {
             exchange.sendResponseHeaders(200, -1);
             exchange.close();
         });
+        // 応答が1段より長くかかって失敗する対象
+        target.createContext("/stuck", exchange -> {
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.sendResponseHeaders(500, -1);
+            exchange.close();
+        });
         target.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
         target.start();
         origin = "http://localhost:" + target.getAddress().getPort();
@@ -209,6 +219,26 @@ class GangiTest {
         assertTrue(report.getBoolean("limit.complete"));
         assertTrue(report.getBoolean("passed"));
         assertEquals("限界の測定が終了", report.getString("stopReason"));
+    }
+
+    @Test
+    void countsSlowRequestsInTheStageThatSentThem() throws InterruptedException {
+        var scenario = Map.of("name", "stuck", "baseUrl", origin, "steps",
+                List.of(Map.of("name", "get", "method", "GET", "path", "/stuck")));
+        var id = api().body(scenario).post("/api/scenarios").then().statusCode(200).extract().jsonPath()
+                .getString("id");
+        var config = new java.util.HashMap<String, Object>(Map.of("scenarioId", id, "startUsers", 2, "maxUsers", 6,
+                "minIncrement", 2, "maxIncrement", 2, "stepSeconds", 1, "seed", 1, "goalP95Seconds", 5.0,
+                "maxErrorPercent", 1.0, "targetUsers", 2));
+        config.putAll(Map.of("autoStop", false, "consent", true));
+        var runId = api().body(config).post("/api/run").then().statusCode(200).extract().jsonPath().getString("id");
+        for (int i = 0; i < 100 && !api().get("/api/run").jsonPath().getBoolean("finished"); i++) {
+            Thread.sleep(200);
+        }
+        // 返ってくるのは次の段に入ってからだが、送った段のエラーになる
+        var report = api().get("/api/reports/" + runId).then().statusCode(200).extract().jsonPath();
+        assertEquals(2, report.getInt("breakUsers"), report.getString("stages"));
+        assertEquals(2, report.getList("stages.users", Integer.class).get(0));
     }
 
     @Test

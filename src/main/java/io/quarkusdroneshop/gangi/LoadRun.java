@@ -24,6 +24,8 @@ public class LoadRun {
         final long startNanos = System.nanoTime();
         volatile long endNanos;
         final Stats stats = new Stats();
+        /** この段の間に返ってきた件数。件/秒はこれで出す（stats は送った段に数えるため）。 */
+        final LongAdder done = new LongAdder();
         final Map<Integer, Stats> byStep = new ConcurrentHashMap<>();
 
         void add(int step, long nanos, boolean ok) {
@@ -358,6 +360,20 @@ public class LoadRun {
         }
     }
 
+    private boolean byRamp() {
+        return search == null && !spiking();
+    }
+
+    /** その時刻に送ったリクエストが属する段。 */
+    private synchronized Segment sentIn(long sent) {
+        for (int i = segments.size() - 1; i >= 0; i--) {
+            if (sent >= segments.get(i).startNanos) {
+                return segments.get(i);
+            }
+        }
+        return null;
+    }
+
     /** ステップに目標が無ければ、全体の目標を使う。 */
     private double goal(int step) {
         var own = steps.get(step).goalSeconds();
@@ -494,6 +510,17 @@ public class LoadRun {
 
     public synchronized void stop(String reason) {
         if (running) {
+            // 目標時間を超えても返っていない分は、送った段の遅い応答として数える
+            if (byRamp()) {
+                long now = System.nanoTime();
+                for (var pending : inFlight.values()) {
+                    int step = (int) pending[1];
+                    var segment = sentIn(pending[0]);
+                    if (segment != null && pending[0] >= segment.measureFrom && now - pending[0] > goal(step) * 1e9) {
+                        segment.add(step, now - pending[0], true);
+                    }
+                }
+            }
             running = false;
             stopReason = reason;
             closeSegment();
@@ -540,7 +567,13 @@ public class LoadRun {
                     if (!running) {
                         break;
                     }
-                    var segment = current;
+                    var now = current;
+                    if (now != null && System.nanoTime() >= now.measureFrom) {
+                        now.done.increment();
+                    }
+                    // 通常テストは、応答が1段より長くかかっても、送った段（送った時の人数）に数える。
+                    // 限界の測定とスパイクは区間ごとにその場で判定するので、区間内に返った分だけを数える
+                    var segment = byRamp() ? sentIn(sent) : now;
                     if (segment != null && sent >= segment.measureFrom) {
                         segment.add(s, result.nanos(), result.ok());
                     }
@@ -701,7 +734,7 @@ public class LoadRun {
         double error = s.stats.errorPercent();
         var shown = displayed(s).values().stream().flatMap(List::stream).toList();
         return new Model.Stage(s.users, Stats.round(seconds), s.stats.requests(),
-                Stats.round(s.stats.requests() / seconds), s.stats.avgMs(), p95, error,
+                Stats.round((byRamp() ? s.done.sum() : s.stats.requests()) / seconds), s.stats.avgMs(), p95, error,
                 passes(s), s.phase, String.join("、", over(s)), s.stats.percentileMs(90),
                 shown.isEmpty() ? null : RenderMonitor.percentile(shown, config.percentile()), !enough(s).isEmpty());
     }
