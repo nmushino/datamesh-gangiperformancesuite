@@ -33,6 +33,15 @@ final class ArrivalTracker {
     record Outcome(boolean arrived, boolean duplicate, long latencyNanos, String error, long[] times, String body) {
     }
 
+    /** 実行中の画面に出す、1回の記録。件/秒は前の記録からの分、p95Ms はその間に届いたものが無ければ null。 */
+    public record LivePoint(int second, int users, double arrived, double lost, Double p95Ms) {
+    }
+
+    /** 実行中の画面に出す、データプロダクトごとの到着状況。error は一番新しい未着の理由。 */
+    public record Live(String product, long checked, long arrived, long lost, long pending, long skipped, double p95Ms,
+            double sloSeconds, double maxLostPercent, String error, List<LivePoint> points) {
+    }
+
     /** データプロダクトごとの集計。基準は、同じ名前のうち最も厳しいものを使う。 */
     private static final class Product {
         final Stats latency = new Stats();
@@ -50,6 +59,11 @@ final class ArrivalTracker {
         double sloSeconds = Double.MAX_VALUE;
         double maxLostPercent = 100;
         boolean noDuplicates;
+        long pending;
+        String error;
+        Stats interval = new Stats();
+        long intervalLost;
+        final java.util.Deque<LivePoint> history = new java.util.ArrayDeque<>();
     }
 
     private final HttpClient http;
@@ -98,6 +112,9 @@ final class ArrivalTracker {
             }
             return;
         }
+        synchronized (product) {
+            product.pending++;
+        }
         var thread = Thread.ofVirtual().unstarted(() -> {
             try {
                 record(name, product, check, await(http, check));
@@ -106,6 +123,9 @@ final class ArrivalTracker {
                     product.skipped++;
                 }
             } finally {
+                synchronized (product) {
+                    product.pending--;
+                }
                 pending.release();
                 running.remove(Thread.currentThread());
             }
@@ -205,11 +225,14 @@ final class ArrivalTracker {
             if (outcome.arrived()) {
                 product.arrived++;
                 product.latency.add(outcome.latencyNanos(), true);
+                product.interval.add(outcome.latencyNanos(), true);
                 if (outcome.duplicate()) {
                     product.duplicates++;
                 }
             } else {
                 product.lost++;
+                product.intervalLost++;
+                product.error = outcome.error();
                 var key = "到達確認 " + name + ": " + outcome.error();
                 if (errors.size() < 50 || errors.containsKey(key)) {
                     errors.merge(key, 1L, Long::sum);
@@ -241,6 +264,34 @@ final class ArrivalTracker {
                 }
             }
         }
+    }
+
+    /** 1秒ごとに呼び、推移を残す。 */
+    void tick(int second, int users, double seconds) {
+        for (var p : products.values()) {
+            synchronized (p) {
+                long arrived = p.interval.requests();
+                p.history.add(new LivePoint(second, users, Stats.round(arrived / seconds),
+                        Stats.round(p.intervalLost / seconds), arrived == 0 ? null : p.interval.p95Ms()));
+                p.interval = new Stats();
+                p.intervalLost = 0;
+                if (p.history.size() > Thinning.LIMIT) {
+                    p.history.removeFirst();
+                }
+            }
+        }
+    }
+
+    List<Live> live() {
+        var out = new ArrayList<Live>();
+        products.forEach((name, p) -> {
+            synchronized (p) {
+                out.add(new Live(name, p.arrived + p.lost, p.arrived, p.lost, p.pending, p.skipped,
+                        p.arrived == 0 ? 0 : p.latency.percentileMs(95), p.sloSeconds, p.maxLostPercent, p.error,
+                        List.copyOf(p.history)));
+            }
+        });
+        return out;
     }
 
     /** テストの終わりに、確認中の分を待つ。 */

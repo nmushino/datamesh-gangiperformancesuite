@@ -472,6 +472,7 @@ public class LoadRun {
     private void tick(double seconds) {
         var stats = interval;
         interval = new Stats();
+        arrivals.tick((int) ((System.nanoTime() - startNanos) / 1_000_000_000L), target, seconds);
         series.add(new Model.Point((int) ((System.nanoTime() - startNanos) / 1_000_000_000L), target,
                 stats.p95Ms(), Stats.round(stats.requests() / seconds), stats.errorPercent(), stats.avgMs(),
                 stats.percentileMs(50), stats.percentileMs(99), stats.percentileMs(90),
@@ -765,7 +766,7 @@ public class LoadRun {
             int maxUsers, int stage, int elapsedSeconds, int nextInSeconds, String stopReason,
             RunConfigView config, List<Model.Point> series, Map<String, Long> errors, List<Monitoring.Result> monitors, String mode, String phase, String note, Long lag, List<Model.DiskResult> disks,
             long requests, long failed, long pageViews, long scenarioRuns,
-            Integer remainingSeconds, boolean remainingExact) {
+            Integer remainingSeconds, boolean remainingExact, List<ArrivalTracker.Live> arrivals) {
     }
 
     public record RunConfigView(double goalP95Seconds, double maxErrorPercent, int percentile) {
@@ -807,7 +808,7 @@ public class LoadRun {
                 stageNote != null ? stageNote : search == null ? null : search.note(),
                 lag == null ? null : lag.latest(), disks.stream().map(DiskMonitor::result).toList(),
                 totalStats.requests(), totalStats.errors(), totalPages.sum(),
-                java.util.Arrays.stream(runs).mapToLong(LongAdder::sum).sum(), remaining, exact);
+                java.util.Arrays.stream(runs).mapToLong(LongAdder::sum).sum(), remaining, exact, arrivals.live());
     }
 
     public boolean active() {

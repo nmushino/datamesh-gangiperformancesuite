@@ -1442,6 +1442,35 @@ async function test(id) {
 }
 
 /* ---- 実行中 ---- */
+/* 実行中の到着状況。基準を超えた値は赤にする */
+function arrivalLive(list) {
+  if (!list.length) return '';
+  const sec = ms => (ms / 1000).toFixed(2) + '秒';
+  const rows = list.map(a => {
+    const lost = a.checked ? 100 * a.lost / a.checked : 0;
+    return [esc(a.product), num(a.checked), num(a.arrived),
+      lost > a.maxLostPercent ? `<span class="ng">${num(a.lost)}（${lost.toFixed(1)}%）</span>` : num(a.lost),
+      num(a.pending) + (a.skipped ? `<div class="muted">確認していない ${num(a.skipped)}件</div>` : ''),
+      a.arrived ? `<span class="${a.p95Ms > a.sloSeconds * 1000 ? 'ng' : ''}">${sec(a.p95Ms)}</span><div class="muted">基準 ${a.sloSeconds}秒</div>` : '—',
+      a.error ? esc(a.error) : '—'];
+  });
+  const charts = list.map(a => {
+    const p = sample(a.points);
+    if (!p.length) return '';
+    // 到着の無い秒は0秒ではないので、線は直前の値でつなぎ、値の表示は「—」にする。最初の到着より前は描かない
+    let held = null;
+    const filled = p.map(q => ({...q, p95Line: held = q.p95Ms ?? held}));
+    const timed = filled.slice(Math.max(0, filled.findIndex(q => q.p95Line != null)));
+    const chart = (title, unit, points, lines, goal) => timeChart(title, points, {unit, lines, goal,
+      tips: points.map(q => [clock(q.second), [...lines.map(l => [l.label, q[l.tip || l.key] == null ? '—' : num(q[l.tip || l.key] / (l.scale || 1)) + unit, l.color]),
+        ['ユーザー数', q.users + '人', USERS_COLOR]]])});
+    return `<h3 class="usageName" style="margin:24px 0 8px">${esc(a.product)}</h3><div class="cols timeCharts">
+      ${chart('到着の件数とユーザー数（件/秒）', '件/秒', p, [{key: 'arrived', label: '到着', color: '#1baf7a', fill: true}, {key: 'lost', label: '未着', color: '#d03b3b', fill: true}])}
+      ${chart('到達時間 p95 とユーザー数（秒）', '秒', timed, [{key: 'p95Line', tip: 'p95Ms', label: '到達時間 p95', color: '#f47230', scale: 1000, fill: true}], a.sloSeconds)}</div>`;
+  }).join('');
+  return `<div class="mesh"><section style="margin-top:24px"><h2>データの到着</h2>${table(['データプロダクト', '確認した件数', '到着', '未着', '確認中', '到達時間 p95', '未着の理由（最新）'], rows)}</section>${charts}</div>`;
+}
+
 async function running() {
   view.innerHTML = `<div><h1 id="title">実行状況</h1><div class="muted" id="sub"></div></div>
     <section id="controls" hidden><div id="manual"><div class="manualRow"><label for="now">人数を手動で変える</label><input id="now" type="number" min="1"><button id="apply">適用</button></div>
@@ -1483,6 +1512,7 @@ async function running() {
       <div style="margin-top:24px">${status.series.length ? loadCharts(status.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100})),
         {goal: status.config.goalP95Seconds, pk, pn, requests: status.requests, failed: status.failed, pageViews: status.pageViews, runs: status.scenarioRuns})
         : '<section><p class="muted">最初の値を待っています…</p></section>'}</div>
+      ${arrivalLive(status.arrivals || [])}
       ${status.monitors.length ? `<section style="margin-top:24px"><h2>監視中のPod</h2>${table(['対象', '役割', 'Pod数', 'CPU使用率', 'メモリ使用率', '再起動', '状態'], status.monitors.map(m => {
         const s = m.samples.at(-1) || {};
         const busy = s.cpuMax >= 90 || s.memoryMax >= 90;

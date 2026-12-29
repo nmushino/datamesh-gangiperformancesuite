@@ -1285,4 +1285,13 @@ window.GANGI_EN = [
 ["上の応答の中で、文字を選んでください", "Select some text in the response above"],
 ["応答を取得できません", "Could not get a response"],
 ["まだ届いていない可能性があります（HTTP {}）。下の応答は、届く前の内容かもしれません。", "The data may not have arrived yet (HTTP {}). The response below may be from before it arrived."],
+["データの到着", "Data arrival"],
+["確認した件数", "Checked"],
+["到着", "Arrived"],
+["未着", "Not arrived"],
+["確認中", "Checking"],
+["未着の理由（最新）", "Why not arrived (latest)"],
+["確認していない {}件", "{} not checked"],
+["到着の件数とユーザー数（件/秒）", "Arrivals per second and users"],
+["到達時間 p95 とユーザー数（秒）", "Arrival time p95 (s) and users"],
 ];
