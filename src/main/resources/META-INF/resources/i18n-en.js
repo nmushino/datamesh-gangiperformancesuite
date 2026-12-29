@@ -1382,4 +1382,8 @@ window.GANGI_EN = [
 ["これは HAR ファイルです。「記録を取り込む」で読み込んでください", "This is a HAR file. Load it with \"Import a recording\""],
 ["これは監視やデータプロダクトの定義ファイルで、シナリオではありません。定義ファイルは「監視Pod」で登録します", "This is a monitoring / data product definition file, not a scenario. Register definition files under \"Pods\""],
 ["シナリオのファイルではありません。シナリオ一覧の「書き出し」で保存した JSON を選んでください", "Not a scenario file. Choose a JSON saved with \"Export\" in the scenario list"],
+["コンシューマーラグとユーザー数（件）", "Consumer lag and users (messages)"],
+["ラグの合計", "Total lag"],
+["コンシューマーラグの内訳", "Consumer lag by group and topic"],
+["上限 {}件", "Limit {}"],
 ];
