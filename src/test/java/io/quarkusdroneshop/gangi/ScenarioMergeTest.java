@@ -32,4 +32,11 @@ class ScenarioMergeTest {
         assertEquals("user,item,item_2\ndemo,A,\"B,1\"\ndemo,A,C\n", merged.csv());
         assertEquals("/a", merged.steps().get(0).path());
     }
+
+    @Test
+    void takesPartOfAHeader() {
+        assertEquals("ab-1", ScenarioClient.headerPart("/order?id=ab-1", "[?&]id=([^&#]+)"));
+        assertEquals("/order?id=ab-1", ScenarioClient.headerPart("/order?id=ab-1", null));
+        assertEquals(null, ScenarioClient.headerPart("/order", "[?&]id=([^&#]+)"));
+    }
 }

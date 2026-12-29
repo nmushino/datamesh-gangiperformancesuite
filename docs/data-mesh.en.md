@@ -66,6 +66,11 @@ arrival time to decide how many users meet the goal. Change the dummy shop's del
 List box values can be chosen as CSV columns with [CSV template](scenarios.en.md#csv-template).
 When a CSV column and an extracted value have the same name, the CSV value is used.
 
+For a scenario that orders through a form and moves to a result page (path `${redirect}`), press "Use as arrival check" on the
+result page step. After one trial run a dialog lists the values of the redirect URL and values in the response whose names end with `Id` (`_id`, `id`), and fills the order number extraction (`orderId header location [?&]id=([^&#]+)`) and
+the URL to check into the ordering step. The URL is a link from the response if there is one, otherwise the result page; change
+it to a status API if you have one.
+
 ## Data product evaluation (Trino)
 
 Save Trino connections on "Pod monitoring" and register data products from a definition file

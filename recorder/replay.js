@@ -110,7 +110,12 @@ const dotted = expr => expr.trim().replace(/^\$/, '').replace(/\[\s*['"]([^'"\]]
 function extract(step, body, headers, vars) {
   for (const e of step.extracts || []) {
     let value = null;
-    if (e.type === 'header') value = headers[e.expr.toLowerCase()];
+    if (e.type === 'header') {
+      // 「ヘッダー名 正規表現」なら、値の一部を取り出す
+      const [, name, pattern] = /^(\S+)(?:\s+([\s\S]+))?$/.exec(e.expr.trim());
+      value = headers[name.toLowerCase()];
+      if (value != null && pattern) value = jsRegex(pattern).exec(value)?.[1];
+    }
     else if (e.type === 'json') {
       try { value = dotted(e.expr).split('.').reduce((node, key) => node?.[key], JSON.parse(body)); } catch { value = null; }
     } else value = jsRegex(e.expr).exec(body)?.[1];

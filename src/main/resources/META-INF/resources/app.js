@@ -533,14 +533,101 @@ async function edit(id) {
     <div class="muted">仮想ユーザーごとに別の行を割り当てます。</div>
     <div class="actions"><button type="button" id="mkCsv">CSV のひな形を作る</button></div><div id="fields"></div>
     <div class="actions"><button class="primary" id="save">保存</button><button id="try">保存して1人で試す</button><button id="toPreview">保存してプレビュー</button></div>
-    <div id="trial"></div></section>`;
+    <div id="trial"></div></section><dialog id="arrDialog" class="wide" aria-label="データ到達の確認を設定する"></dialog>`;
   // 注文番号などを使う後の通信から、その値を取り出したステップの「データ到達の確認」を作る
-  const toArrival = box => {
+  // 結果のページ（移り先の URL）から押したとき。注文番号の取り出しと確認先を、入力欄で確かめてから入れる
+  const arrivalFromPage = async (box, source) => {
+    if (!confirm('注文番号を調べるため、このシナリオを1人で1回実行します。注文などの操作は実際に送ります。よろしいですか？')) return;
+    await api(`/scenarios/${id}`, {method: 'PUT', body: collect()});
+    const index = [...$('steps').children].indexOf(box);
+    const result = await api(`/scenarios/${id}/preview`, {method: 'POST', body: {row: 0, send: true, awaitStep: index}});
+    const step = result.steps[index];
+    if (!step?.response) throw new Error(`応答を取得できません${result.steps.at(-1)?.error ? '：' + result.steps.at(-1).error : ''}`);
+    const url = new URL(step.url);
+    const segments = url.pathname.split('/').filter(Boolean);
+    const found = [...url.searchParams].map(([key, value]) => ({key, value,
+      pattern: `[?&]${key.replace(/[^A-Za-z0-9_-]/g, '.')}=([^&#]+)`}));
+    if (/\d/.test(segments.at(-1) || '')) found.push({key: '', value: segments.at(-1), pattern: '/([^/?#]+)(?:[?#]|$)'});
+    const resource = (segments.filter(x => !found.some(f => f.value === x)).pop() || 'data').replace(/[^A-Za-z0-9_-]/g, '');
+    // 名前が Id で終わる値（orderId、user_id、id）を、応答から集める
+    const idName = key => /(^id$|_id$|[a-z0-9]I[dD]$)/.test(key);
+    const inBody = [...step.response.matchAll(/"([A-Za-z0-9_]+)"\s*:\s*("?)([^"{}\[\],<\s]+)\2/g)]
+      .filter(m => idName(m[1])).map(m => ({key: m[1], value: m[3], quoted: m[2]}));
+    // 移り先の URL の値は、注文した時から測れる。それ以外は、このステップの応答から取り出す
+    const choices = found.filter(f => f.value).map(f => ({...f, from: 'location',
+      name: inBody.find(b => b.value === f.value)?.key || (idName(f.key) && f.key !== 'id' ? f.key : resource.replace(/s$/, '') + 'Id')}));
+    for (const b of inBody) {
+      if (!choices.some(c => c.value === b.value || c.name === b.key)) {
+        choices.push({name: b.key, value: b.value, from: 'body', pattern: `"${b.key}"\\s*:\\s*${b.quoted}([^",}<\\s]+)`});
+      }
+    }
+    if (!choices.length) throw new Error('移り先の URL にも応答にも、番号が見つかりません。確認する URL を手で入力してください');
+    const taken = [...$('steps').querySelectorAll('.sExtract')].flatMap(t => t.value.split('\n').map(l => l.trim().split(/\s+/)[0]))
+      .concat(($('csv').value.split('\n')[0] || '').split(',').map(n => n.trim()));
+    for (const c of choices) {
+      const base = c.name;
+      for (let i = 2; taken.includes(c.name); i++) c.name = base + i;
+    }
+    // 番号を含むリンクがあれば、状況を返す API などの候補にする
+    const links = [...new DOMParser().parseFromString(step.response, 'text/html').querySelectorAll('a[href]')]
+      .map(a => a.getAttribute('href')).filter(h => h.startsWith('/'));
+    const first = Math.max(0, choices.findIndex(c => step.response.includes(c.value)));
+    const dialog = $('arrDialog');
+    dialog.innerHTML = `<h2>データ到達の確認を設定する</h2>
+      <label for="adKey">取り出す値</label><select id="adKey">${choices.map((c, i) => `<option value="${i}" ${i === first ? 'selected' : ''}>${esc(c.name)} = ${esc(c.value)}（${c.from === 'location' ? '移り先の URL' : 'このページの応答'}）</option>`).join('')}</select>
+      <p class="muted" id="adFrom"></p>
+      <label for="adProduct">データプロダクト名</label><input id="adProduct" value="${esc(resource.replace(/s?$/, 's'))}">
+      <label for="adUrl">確認する URL</label><input id="adUrl">
+      <p class="muted" id="adUrlNote"></p>
+      <label for="adText">含まれていれば到着とする文字</label><input id="adText">
+      <p class="muted">下の応答の文字を選ぶと、上の欄に入ります。空欄なら、応答が成功（2xx）した時点で到着とします。</p>
+      <pre class="response" style="max-height:14em;overflow:auto;white-space:pre-wrap"></pre>
+      <div class="actions"><button type="button" class="primary" id="adSet">設定する</button><button type="button" id="adCancel">キャンセル</button></div>`;
+    const chosen = () => choices[$('adKey').value];
+    const show = () => {
+      const c = chosen(), fill = text => text.split(c.value).join('${' + c.name + '}');
+      const link = links.find(h => h.includes(c.value));
+      $('adFrom').textContent = c.from === 'location' ? `注文したステップの移り先の URL から取り出します：${c.name} header location ${c.pattern}`
+        : `このステップの応答から取り出します。到達時間は、このステップを送った時から測ります：${c.name} regex ${c.pattern}`;
+      $('adUrl').value = link ? fill(link) : fill(url.pathname + url.search);
+      $('adUrlNote').textContent = (link ? '応答の中のリンクを入れました。' : '結果のページを入れています。')
+        + `状況を返す API があれば、その URL に直してください（例：/api/orders/\${${c.name}}）。`;
+    };
+    $('adKey').onchange = show;
+    show();
+    const pre = dialog.querySelector('pre');
+    pre.textContent = step.response;
+    pre.onmouseup = () => {
+      const text = String(window.getSelection()).trim();
+      if (text) $('adText').value = text;
+    };
+    $('adCancel').onclick = () => dialog.close();
+    $('adSet').onclick = () => {
+      if (!$('adUrl').value.trim()) return;
+      const c = chosen(), target = c.from === 'location' ? source : box;
+      const extract = target.querySelector('.sExtract');
+      extract.value = [extract.value.trim(), `${c.name} ${c.from === 'location' ? 'header location' : 'regex'} ${c.pattern}`].filter(Boolean).join('\n');
+      const panel = target.querySelector('.arrival');
+      target.open = panel.open = true;
+      panel.querySelector('.aProduct').value = $('adProduct').value.trim() || 'data';
+      panel.querySelector('.aUrl').value = $('adUrl').value.trim();
+      panel.querySelector('.aExpect').value = $('adText').value;
+      dialog.close();
+      say('取り出しと到達の確認を入れました。「保存」で確定します');
+      panel.scrollIntoView({block: 'center'});
+    };
+    dialog.showModal();
+  };
+  const toArrival = async box => {
     const boxes = [...$('steps').children], at = boxes.indexOf(box), path = box.querySelector('.sPath').value;
     const names = [...path.matchAll(/\$\{([^}]+)\}/g)].map(m => m[1]);
     const extracts = d => d.querySelector('.sExtract').value.split('\n').map(l => l.trim().split(/\s+/)[0]);
     const source = boxes.slice(0, at).find(d => extracts(d).some(n => names.includes(n)));
     if (!source) throw new Error('パスに、前のステップで取り出した値（${orderId} など）がありません。先に「入力値を反映」を押してください');
+    // パス全体が移り先の URL のときは、そのままでは確認先にできないので、番号を取り出す
+    const redirect = /^\$\{[^}]+\}$/.test(path) && source.querySelector('.sExtract').value.split('\n')
+      .some(l => { const [n, type, header] = l.trim().split(/\s+/); return n === names[0] && type === 'header' && header?.toLowerCase() === 'location'; });
+    if (redirect) return arrivalFromPage(box, source);
     const panel = source.querySelector('.arrival');
     source.open = panel.open = true;
     panel.querySelector('.aUrl').value = path;
@@ -573,7 +660,7 @@ async function edit(id) {
   };
   const bind = () => {
     view.querySelectorAll('.remove').forEach(b => b.onclick = () => b.closest('details').remove());
-    view.querySelectorAll('.toArrival').forEach(b => b.onclick = guard(async () => toArrival(b.closest('#steps > details'))));
+    view.querySelectorAll('.toArrival').forEach(b => b.onclick = guard(async () => await toArrival(b.closest('#steps > details'))));
   };
   bind();
   $('add').onclick = () => {

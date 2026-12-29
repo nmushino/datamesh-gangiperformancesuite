@@ -283,9 +283,30 @@ final class ScenarioClient {
             if (path.isEmpty() || path.startsWith("/") || path.matches(".*(\\[|]|\\*|\\?|\\.\\.|\\.$).*")) {
                 throw new IllegalArgumentException(where + "JSON は data.items.0.id か $.data.items[0].id の形で指定してください（* や条件は使えません）");
             }
-        } else if (!type.equals("header")) {
+        } else if (type.equals("header")) {
+            // 「ヘッダー名 正規表現」なら、値の一部を取り出す
+            var parts = e.expr().strip().split("\\s+", 2);
+            if (parts.length == 2) {
+                try {
+                    if (Pattern.compile(parts[1]).matcher("").groupCount() == 0) {
+                        throw new IllegalArgumentException(where + "取り出す部分を ( ) で囲んでください");
+                    }
+                } catch (java.util.regex.PatternSyntaxException ex) {
+                    throw new IllegalArgumentException(where + "正規表現の書き方に誤りがあります（" + (ex.getIndex() + 1) + "文字目付近）");
+                }
+            }
+        } else {
             throw new IllegalArgumentException(where + "種類は regex、json、header のどれかです（XPath は使えません）");
         }
+    }
+
+    /** ヘッダーの値。pattern があれば、その ( ) の部分。 */
+    static String headerPart(String value, String pattern) {
+        if (value == null || pattern == null) {
+            return value;
+        }
+        var m = Pattern.compile(pattern).matcher(value);
+        return m.find() && m.groupCount() > 0 ? m.group(1) : null;
     }
 
     private String extract(Model.Step step, HttpResponse<String> response) {
@@ -298,7 +319,11 @@ final class ScenarioClient {
             }
             String value = null;
             switch (e.type() == null ? "regex" : e.type()) {
-                case "header" -> value = response.headers().firstValue(e.expr()).orElse(null);
+                case "header" -> {
+                    var parts = e.expr().strip().split("\\s+", 2);
+                    value = headerPart(response.headers().firstValue(parts[0]).orElse(null),
+                            parts.length == 2 ? parts[1] : null);
+                }
                 case "json" -> {
                     try {
                         var node = JSON.readTree(response.body());
