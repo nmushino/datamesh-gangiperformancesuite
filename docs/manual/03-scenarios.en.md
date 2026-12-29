@@ -48,7 +48,7 @@ Under "Import a recording", give a scenario name and the HAR file, then press "I
 | Option | Effect |
 |---|---|
 | Exclude images, CSS, JavaScript and fonts | The scenario does not load page assets |
-| Mask passwords and credentials | Values are not kept in the scenario |
+| Mask passwords and credentials | Values are not kept in the scenario ([how they are detected](../scenarios.en.md#how-passwords-and-credentials-are-detected)) |
 | Carry over CSRF / login tokens and hidden values automatically | Fetched again from earlier responses on each run |
 
 ## Edit a scenario

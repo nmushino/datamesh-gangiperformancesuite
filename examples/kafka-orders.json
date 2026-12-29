@@ -1,0 +1,34 @@
+{
+  "format": "gangi-scenario",
+  "version": 1,
+  "name": "Kafka の注文（ダミー環境）",
+  "baseUrl": "http://localhost:8092",
+  "csv": "item,qty\nA,1\nB,2\n",
+  "steps": [
+    {
+      "name": "1 POST /api/orders",
+      "method": "POST",
+      "path": "/api/orders",
+      "headers": {"Content-Type": "application/json"},
+      "body": "{\"item\":\"${item}\",\"qty\":${qty}}",
+      "expectStatus": 201,
+      "expectText": "",
+      "extracts": [{"name": "orderId", "type": "json", "expr": "orderId"}],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "arrival": {
+        "product": "orders",
+        "url": "/api/orders/${orderId}",
+        "expectText": "ready",
+        "headers": {},
+        "timeoutSeconds": 30,
+        "sloSeconds": 5,
+        "maxLostPercent": 0,
+        "noDuplicates": false,
+        "hops": [],
+        "schemaUrl": "",
+        "schemaRoot": ""
+      }
+    }
+  ]
+}

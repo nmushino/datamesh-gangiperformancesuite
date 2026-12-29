@@ -129,6 +129,7 @@ Environments for trying things locally. None starts by default. Choose with `GAN
 | `shop` | Practice dummy shop (pages in Japanese) | http://localhost:8088 | `dummy/shop/` |
 | `quarkus` | App exposing [Quarkus metrics](monitoring.en.md#quarkus-metrics) | http://localhost:8091 (inside the Pod only) | `dummy/quarkus/` |
 | `keycloak` | For trying [Keycloak sign-in](scenarios.en.md#signing-in-with-keycloak) (starts the shop too) | http://localhost:8180 | `dummy/keycloak/` |
+| `kafka` | For trying lag and arrival of [orders that go through Kafka](data-mesh.en.md#trying-it-with-the-kafka-dummy) | http://localhost:8092 | `dummy/kafka/` |
 
 ```bash
 GANGI_DUMMIES=shop,keycloak deploy/podman.sh up
@@ -136,10 +137,10 @@ GANGI_DUMMIES=shop,keycloak deploy/podman.sh up
 
 To avoid giving it every time, copy `deploy/local.env.example` to `deploy/local.env`.
 To add one later use `deploy/dummy.sh up quarkus`; to stop one, `deploy/dummy.sh down keycloak`.
-The ports you can open from your own browser (8088, 8180) are only those chosen at `podman.sh up`.
+The ports you can open from your own browser (8088, 8180, 8092) are only those chosen at `podman.sh up`.
 
 On the shop's `/admin` you can change processing time, concurrency and failure rate.
-Keycloak uses up to 1 GB of memory, so stop it when measuring the load limit. No dummy environment is created on OpenShift.
+Keycloak uses up to 1 GB of memory and the two Kafka containers up to 1.5 GB, so stop it when measuring the load limit. No dummy environment is created on OpenShift.
 
 ## Reset
 

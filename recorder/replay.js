@@ -174,7 +174,7 @@ async function runStep(page, step, vars, quiet = false) {
 /* 応答を判定して、次のステップで使う値を取り出す */
 function judge(step, result, vars) {
   const expected = (step.expectStatus || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (expected.length ? !expected.includes(String(result.status)) : result.status >= 400) throw new Error('HTTP ' + result.status);
+  if (expected.length ? !expected.includes(String(result.status)) : result.status >= 400) throw new Error('HTTP ' + result.status + (expected.length ? `（期待は ${expected.join(',')}）` : ''));
   if (step.expectText && !result.body.includes(step.expectText)) throw new Error(`応答に「${step.expectText}」がありません`);
   extract(step, result.body, result.headers, vars);
 }

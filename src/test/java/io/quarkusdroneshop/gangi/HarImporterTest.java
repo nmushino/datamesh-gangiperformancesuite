@@ -10,14 +10,27 @@ import tools.jackson.databind.ObjectMapper;
 
 class HarImporterTest {
     @Test
+    void pollingUntilItIsReadyBecomesOneStep() {
+        var har = new ObjectMapper().readTree("{\"log\":{\"entries\":["
+                + String.join(",", entry("GET", "http://localhost:8092/api/orders/1", 404, ""),
+                        entry("GET", "http://localhost:8092/api/orders/1", 404, ""),
+                        entry("GET", "http://localhost:8092/api/orders/1", 200, ""),
+                        entry("GET", "http://localhost:8092/api/orders/2", 404, "")) + "]}}");
+        var result = HarImporter.parse(har, true, true, true);
+        assertEquals(java.util.List.of("200", "404"),
+                result.steps().stream().map(Model.Step::expectStatus).toList());
+        assertEquals("2 GET /api/orders/2", result.steps().get(1).name());
+    }
+
+    @Test
     void passwordsInTheBodyBecomeCsvColumns() {
         var har = new ObjectMapper().readTree("{\"log\":{\"entries\":[" + entry("POST",
                 "http://localhost:8088/login", 200, header("Content-Type", "application/x-www-form-urlencoded")) + "]}}");
         ((tools.jackson.databind.node.ObjectNode) har.path("log").path("entries").get(0).path("request"))
-                .putObject("postData").put("text", "username=demo&password=dummy-value&api_key=dummy-value");
+                .putObject("postData").put("text", "username=demo&password=dummy-value&api_key=dummy-value&user_pwd=dummy-value");
         var result = HarImporter.parse(har, true, true, true);
-        assertEquals("username=demo&password=${password}&api_key=${secret.api_key}", result.steps().get(0).body());
-        assertEquals(java.util.List.of("password"), result.passwords());
+        assertEquals("username=demo&password=${password}&api_key=${secret.api_key}&user_pwd=${user_pwd}", result.steps().get(0).body());
+        assertEquals(java.util.List.of("password", "user_pwd"), result.passwords());
     }
 
     private static String entry(String method, String url, int status, String headers) {

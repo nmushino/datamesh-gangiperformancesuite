@@ -246,7 +246,7 @@ final class ScenarioClient {
         boolean statusOk = expect == null || expect.isBlank() ? status < 400
                 : java.util.Arrays.stream(expect.split(",")).anyMatch(s -> s.strip().equals(String.valueOf(status)));
         if (!statusOk) {
-            return "HTTP " + status;
+            return "HTTP " + status + (expect == null || expect.isBlank() ? "" : "（期待は " + expect + "）");
         }
         if (step.expectText() != null && !step.expectText().isEmpty()
                 && !response.body().contains(step.expectText())) {

@@ -542,6 +542,13 @@ public class ApiResource {
     public record AiResponse(String input, AiReview.Result review) {
     }
 
+    /** 過去の似たレポートと、条件が同じ回から見た傾向。 */
+    @GET
+    @Path("/reports/{id}/history")
+    public History.Result history(@PathParam("id") String id) {
+        return History.of(report(id), store.list("reports", Model.Report.class));
+    }
+
     @GET
     @Path("/reports/{id}/ai")
     public AiResponse aiReview(@PathParam("id") String id) {
@@ -561,7 +568,7 @@ public class ApiResource {
     @Path("/reports/{id}/ai")
     public AiResponse evaluate(@PathParam("id") String id, AiRequest request) throws InterruptedException {
         var report = report(id);
-        var input = AiReview.input(report, earlier(report).stream().findFirst().orElse(null));
+        var input = AiReview.input(report, earlier(report).stream().findFirst().orElse(null), history(id));
         if (!request.send()) {
             return new AiResponse(input, null);
         }

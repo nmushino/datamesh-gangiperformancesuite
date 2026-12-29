@@ -7,7 +7,7 @@
 #   GANGI_PASSWORD       設定すると Basic 認証 (ユーザー名 gangi)
 #   GANGI_PORT           手元のポート (既定 8089)
 #   GANGI_DUMMY_PORT     練習用ダミー店のポート (既定 8088)
-#   GANGI_DUMMIES        起動するダミー環境 (shop,quarkus,keycloak か all。既定は起動しない)
+#   GANGI_DUMMIES        起動するダミー環境 (shop,quarkus,keycloak,kafka か all。既定は起動しない)
 # 毎回指定しない場合は、deploy/local.env に書く (例: deploy/local.env.example)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,6 +29,7 @@ case "${1:-up}" in
     ports=(-p "127.0.0.1:${PORT}:8089")
     [[ "$GANGI_DUMMIES" =~ shop|keycloak|all ]] && ports+=(-p "127.0.0.1:${DUMMY}:8088")
     [[ "$GANGI_DUMMIES" =~ keycloak|all ]] && ports+=(-p "127.0.0.1:8180:8180")
+    [[ "$GANGI_DUMMIES" =~ kafka|all ]] && ports+=(-p "127.0.0.1:8092:8092")
     podman pod create --name "$POD" "${ports[@]}" >/dev/null
     podman run -d --pod "$POD" --name gangi-recorder --shm-size=512m localhost/gangi-recorder:latest >/dev/null
     # パスワードは値をコマンドラインに出さず、環境変数の名前だけを渡す

@@ -95,6 +95,23 @@ Choose two under "Merge scenarios" on the "Scenarios" screen to save a scenario 
 - The target URL is the first one's. If the second targets another host, its paths become URLs (registered domains only).
 - Carry-over candidates are not moved. Delete overlapping steps, such as a second sign-in, on the edit screen.
 
+## How passwords and credentials are detected
+
+With "Mask passwords and credentials" on for HAR import or screen recording, detection goes by the **field name** (values are not inspected; case is ignored).
+
+| Name contains | Where | What happens |
+|---|---|---|
+| `passw`, `pwd` | Request body (form, JSON strings) | Not saved; becomes a CSV column named after the field (lower case, other characters as `_`) |
+| `secret`, `token`, `api_key`, `api-key`, `apikey` | Request body | Not saved; becomes `${secret.name}` (environment variable `GANGI_SECRET_NAME`) |
+| Any of the above | URL query, headers | Becomes `${secret.name}` |
+| `Authorization` header | Headers | Masked regardless of the name |
+
+- Detected: `password`, `passwd`, `new_password`, `user_pwd`, `client_secret`, `access_token`
+- **Not detected: `pass`, `pw`, `passcode`, `pin`.** Their values are saved as they are, so check them on the edit screen after importing and replace them with `${column}` or similar.
+- Fields carried over as CSRF tokens, and empty or already substituted (`${…}`) values, are left alone.
+- With the box off nothing is replaced, and recorded values stay in the scenario and exported files.
+- The edit screen keeps asking for a value while a CSV column containing `passw` or `pwd` is empty.
+
 ## Export and import
 
 "Export" in the scenario list or preview saves a JSON file. In another environment, load it with "Register from an exported

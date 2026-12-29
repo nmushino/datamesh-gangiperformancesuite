@@ -23,6 +23,18 @@
 - カタログへの反映には、OpenMetadata 側でデータプロダクトのカスタムプロパティ `loadTestResult`（文字列）の定義と、
   環境変数 `GANGI_SECRET_OPENMETADATA`（ボットのトークン）が必要です。実際の OpenMetadata では未確認です。
 
+## Kafka のダミー環境で試す
+
+`GANGI_DUMMIES` に `kafka` を入れて起動すると（または `deploy/dummy.sh up kafka`）、Kafka と、注文を Kafka の `orders`
+トピックに流すアプリ（http://localhost:8092）が動きます。コンシューマー（`dummy-orders`）が処理した注文だけが読めます。
+
+1. 「シナリオ」で [examples/kafka-orders.json](../examples/kafka-orders.json) を取り込み、`localhost` をドメイン登録します。
+2. 遅れを作るなら `http://localhost:8092/admin?delayMs=100`（1件 100 ミリ秒、毎秒およそ10件）を開きます。
+   `dropPercent=5` を付けると 5% を欠落させます。`delayMs=0` で戻ります。
+3. 「テスト実行」で、コンシューマーラグの URL に `http://localhost:8092/metrics` を指定して実行します。
+
+レポートには、ラグの推移と、送信から読めるようになるまでの時間（データの到達）が出ます。
+
 ## データ到達の確認（データプロダクトの SLO）
 
 画面の応答が速くても、データが下流に届いていないことがあります。シナリオの編集でステップの「データ到達の確認」に

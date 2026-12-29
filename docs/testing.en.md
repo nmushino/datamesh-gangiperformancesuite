@@ -131,6 +131,22 @@ Shown in reports of tests with disk or Pod monitoring. For PVC usage it estimate
 for write volume and memory it looks at correlation with the user count. It needs at least 60 seconds and 6 data points.
 Predictions are rough straight-line extrapolations.
 
+## Trend against similar past tests
+
+The report "Summary" lists similar past tests (up to 10) and how this run compares. No AI connection is needed.
+
+| Similarity | Condition |
+|---|---|
+| Same conditions | Same scenario with the same test type, users, step duration, target, think time, mix and target URL |
+| Other conditions | Same scenario with any of those different |
+| Similar scenario | Same target host and at least 70% of the steps (method and path) in common |
+
+- The trend is computed from **runs with the same conditions only**, and only with 3 or more of them. Others are listed for reference.
+- "Worse" or "Better" means more than 10% from the median (0.5 points for error rate) and outside the past range.
+- "Worsening in a row" means the two previous runs and this one each got worse.
+- Items: comfortable users, response time p90 / p95, error rate, peak requests, peak CPU and memory usage.
+- HTML and CSV exports do not include this table.
+
 ## AI review
 
 Register an OpenAI-compatible API URL (up to `/v1`) and model name (for Qwen4, `qwen4-35b-a3b`) in "Settings", then create a

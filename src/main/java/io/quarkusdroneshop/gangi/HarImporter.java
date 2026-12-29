@@ -23,7 +23,7 @@ public final class HarImporter {
     private static final Pattern STATIC_PATH = Pattern.compile(
             "(?i).*\\.(css|js|mjs|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|mp4|webm)$");
     private static final Pattern CSRF = Pattern.compile("(?i).*(csrf|xsrf|^_token$|authenticity_token).*");
-    private static final Pattern SECRET = Pattern.compile("(?i).*(passw|passwd|secret|token|api[_-]?key).*");
+    private static final Pattern SECRET = Pattern.compile("(?i).*(passw|pwd|secret|token|api[_-]?key).*");
     /** ブラウザが自分で付けるヘッダー。これ以外（独自のヘッダー）はシナリオに残す。 */
     private static final Pattern BROWSER_HEADER = Pattern.compile("(:.*|sec-.*|if-.*|proxy-.*|accept-encoding"
             + "|accept-language|cache-control|connection|content-length|cookie|dnt|expect|host|keep-alive|origin"
@@ -118,6 +118,22 @@ public final class HarImporter {
             }
             int status = response.path("status").asInt(0);
             urls.add(URI.create(thisOrigin + path));
+            // 処理待ちの確認（404 や 202 の後、同じ GET が成功）は、成功した1回だけにする。再生では待たずに1回で判定する
+            while (method.equals("GET") && status / 100 == 2 && !steps.isEmpty()) {
+                int last = steps.size() - 1;
+                if (!steps.get(last).method().equals("GET") || !urls.get(last).equals(urls.get(last + 1))
+                        || !steps.get(last).expectStatus().matches("404|202")) {
+                    break;
+                }
+                steps.remove(last);
+                urls.remove(last);
+                responses.remove(last);
+                locations.remove(last);
+                var notice = "処理を待って繰り返した確認は、成功した1回にまとめました。処理に時間がかかる場合は、「データ到達の確認」を使ってください";
+                if (!warnings.contains(notice)) {
+                    warnings.add(notice);
+                }
+            }
             steps.add(new Model.Step((steps.size() + 1) + " " + method + " " + uri.getPath(), method,
                     other ? thisOrigin + path : path, headers,
                     body, status <= 0 || status == 304 ? "200" : String.valueOf(status),
@@ -508,7 +524,11 @@ public final class HarImporter {
         }
         var name = key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "_");
         passwords.add(name);
-        warnings.add("パスワードは保存していません。テストデータの CSV の " + name + " の列の下の行に、値を入れてください");
+        // ほかの注意に埋もれないように、先頭に出す
+        var prompt = "【入力が必要です】パスワードは保存していません。テストデータの CSV の " + name + " の列の下の行に、値を入れてください";
+        if (!warnings.contains(prompt)) {
+            warnings.add(0, prompt);
+        }
         return "${" + name + "}";
     }
 

@@ -476,6 +476,15 @@ async function preview(id) {
   await show(0, false);
 }
 
+/** パスワードの列のうち、値が入っていない行があるもの */
+function emptyPasswords(csv) {
+  const split = line => line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g).slice(0, -1).map(c => c.replace(/,$/, '').replace(/^"|"$/g, '').trim());
+  const lines = csv.replace(/\r/g, '').split('\n').filter(l => l.trim());
+  if (!lines.length) return [];
+  const rows = lines.slice(1).map(split);
+  return split(lines[0]).filter((name, i) => /passw|pwd/i.test(name) && (!rows.length || rows.some(r => !r[i])));
+}
+
 async function edit(id) {
   const s = (await api('/scenarios')).find(x => x.id === id);
   if (!s) { location.hash = 'scenarios'; return; }
@@ -520,7 +529,7 @@ async function edit(id) {
   ${candidates.length || typed.length ? `<section><h2>入力値を反映</h2>
     <p class="muted">記録した値のうち、毎回変わりそうなものと、画面で入力したものです。「反映」を押すと、前の応答から取り出す値は取り出す設定と差し込みを、入力した値は CSV の列と差し込みを書き加えます。確認してから保存してください。</p>
     <div id="cands"></div><div class="actions"><button type="button" id="applyAll">反映</button></div></section>` : ''}
-  <section><h2>テストデータ（CSV、1行目が項目名）</h2><textarea id="csv" rows="4" aria-label="CSV">${esc(s.csv)}</textarea>
+  <section><h2>テストデータ（CSV、1行目が項目名）</h2><div class="alert" id="pwNote" role="status" hidden></div><textarea id="csv" rows="4" aria-label="CSV">${esc(s.csv)}</textarea>
     <div class="muted">仮想ユーザーごとに別の行を割り当てます。</div>
     <div class="actions"><button type="button" id="mkCsv">CSV のひな形を作る</button></div><div id="fields"></div>
     <div class="actions"><button class="primary" id="save">保存</button><button id="try">保存して1人で試す</button><button id="toPreview">保存してプレビュー</button></div>
@@ -728,7 +737,19 @@ async function edit(id) {
     // 秘密かもしれない値は、まとめては CSV に書き出さない
     typed.forEach((f, i) => { if (!columns.has(i) && !f.sensitive) useTyped(i); });
     showCandidates();
+    const skipped = typed.filter((f, i) => !columns.has(i) && f.sensitive).map(f => f.name);
+    passwordNote();
+    if (skipped.length) say(`${skipped.join('、')} は反映していません。パスワードのような値は、CSV に自分で入力してください`);
+    else if (!$('pwNote').hidden) say($('pwNote').textContent);
   });
+  // パスワードの列に値が無い間は、入力を促し続ける
+  const passwordNote = () => {
+    const empty = emptyPasswords($('csv').value);
+    $('pwNote').hidden = !empty.length;
+    $('pwNote').textContent = empty.length ? `パスワードを入力してください。CSV の ${empty.join('、')} の列の下の行に入力して、保存します` : '';
+  };
+  $('csv').addEventListener('input', passwordNote);
+  passwordNote();
   const save = () => api('/scenarios/' + id, {method: 'PUT', body: collect()});
   $('save').onclick = guard(async () => { await save(); say('保存しました'); });
   $('try').onclick = guard(async () => {
@@ -1654,6 +1675,27 @@ function aiHtml(review) {
     <p class="muted">${esc(review.model)}　${esc(new Date(review.createdAt).toLocaleString('ja-JP'))}。AI の回答には誤りがありえます。数値はレポートで確かめてください。</p>`;
 }
 
+/* 過去の似たテストとの傾向。AI を使わなくても表示する */
+async function historyPanel(r) {
+  const h = await api(`/reports/${r.id}/history`);
+  const pane = view.querySelector('[data-pane="summary"]');
+  if (!pane || !h.runs.length) return;
+  const names = {comfortableUsers: ['快適に使える上限', '人', 1], responseMs: [`応答時間 p${h.percentile}`, '秒', 1000], errorPercent: ['エラー率', '%', 1],
+    peakRps: ['最大の件数', '件/秒', 1], cpuMax: ['CPU使用率の最大', '%', 1], memoryMax: ['メモリ使用率の最大', '%', 1]};
+  const show = (key, v) => v == null ? '—' : num(v / names[key][2]) + names[key][1];
+  const judged = m => ({worse: '<span class="st st-ng">▼ 悪化</span>', better: '<span class="st st-ok">▲ 改善</span>', within: '<span class="st st-other">範囲内</span>'}[m.judgement] || 'データ不足')
+    + (m.worsening ? '<div class="ng">続けて悪化</div>' : '');
+  const match = {same: '条件も同じ', conditions: '同じシナリオ（条件が違う）', similar: '似たシナリオ'};
+  pane.firstElementChild.insertAdjacentHTML('afterend', `<section id="history"><h2>過去の似たテストとの傾向</h2>
+    <p class="muted">${h.comparable < 3 ? `条件が同じ過去のテストが ${h.comparable}回のため、傾向は判断しません（3回以上で判断します）。` : `条件が同じ過去の ${h.comparable}回と比べています。`}</p>
+    ${h.comparable < 3 ? '' : table(['項目', '今回', '過去の中央値', '過去の範囲', '判断'], h.metrics.map(m =>
+      [names[m.key][0], show(m.key, m.current), show(m.key, m.median), m.min == null ? '—' : `${show(m.key, m.min)} 〜 ${show(m.key, m.max)}`, judged(m)]))}
+    <h3>比べたレポート</h3>${table(['開始日時', 'レポート名', '似ている点', '判定', '快適に使える上限', `応答時間 p${h.percentile}`], h.runs.map(x => [
+      `<a href="#report/${x.id}">${esc(new Date(x.startedAt).toLocaleString('ja-JP'))}</a>`, esc(x.name),
+      match[x.match] + (x.differs.length ? `<div class="muted">${x.differs.map(d => esc(d)).join('<br>')}</div>` : ''),
+      x.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>', num(x.comfortableUsers) + '人', show('responseMs', x.responseMs)]))}</section>`);
+}
+
 async function aiPanel(r) {
   const pane = view.querySelector('[data-pane="summary"]');
   pane.firstElementChild.insertAdjacentHTML('afterend', `<section id="ai"><h2>AI評価</h2><div id="aiResult" role="status"></div>
@@ -1687,6 +1729,7 @@ async function report(id) {
     const base = baseId ? await get(baseId) : null;
     view.innerHTML = reportHtml(r, exports + `<a class="button" href="#test/again-${r.id}">もう一度テスト</a>` + `<a class="button" href="#schedules/${r.id}">定期実行にする</a>` + picker, base);
     catalogPanel(r);
+    await historyPanel(r);
     aiPanel(r);
     reportManage(r);
     bindTabs(view);

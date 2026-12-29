@@ -23,6 +23,18 @@ evaluation and the data arrival check are then hidden and not checked. Registrat
 - Updating the catalog needs a data product custom property `loadTestResult` (string) in OpenMetadata and the environment
   variable `GANGI_SECRET_OPENMETADATA` (bot token). Not verified with a real OpenMetadata.
 
+## Trying it with the Kafka dummy
+
+Start with `kafka` in `GANGI_DUMMIES` (or `deploy/dummy.sh up kafka`) to run Kafka and an app (http://localhost:8092) that
+publishes orders to the `orders` topic. Only orders the consumer (`dummy-orders`) has processed can be read.
+
+1. Import [examples/kafka-orders.json](../examples/kafka-orders.json) on "Scenarios" and register the `localhost` domain.
+2. To create delay, open `http://localhost:8092/admin?delayMs=100` (100 ms per order, about 10 a second).
+   Add `dropPercent=5` to lose 5%. `delayMs=0` restores it.
+3. On "Run test", set the consumer lag URL to `http://localhost:8092/metrics` and run.
+
+The report shows the lag over time and the time from sending until the data can be read (arrival).
+
 ## Data arrival check (data product SLO)
 
 Even when screens respond quickly, data may not reach downstream. Enter the consumer API under the step's data arrival check,
