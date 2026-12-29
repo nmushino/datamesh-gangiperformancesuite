@@ -7,7 +7,7 @@
 #   GANGI_PASSWORD       設定すると Basic 認証 (ユーザー名 gangi)
 #   GANGI_PORT           手元のポート (既定 8089)
 #   GANGI_DUMMY_PORT     練習用ダミー店のポート (既定 8088)
-#   GANGI_DUMMIES        起動するダミー環境 (shop,quarkus,keycloak,kafka か all。既定は起動しない)
+#   GANGI_DUMMIES        起動するダミーアプリ (shop,quarkus,keycloak,kafka か all。既定は起動しない)
 # 毎回指定しない場合は、deploy/local.env に書く (例: deploy/local.env.example)
 set -euo pipefail
 cd "$(dirname "$0")/.."

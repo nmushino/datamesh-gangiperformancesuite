@@ -39,7 +39,7 @@ Pod を監視する権限の付け方は、[監視](monitoring.md#pod-監視の�
 deploy/podman.sh up
 ```
 
-本体と記録用ブラウザをビルドして、1 つの Pod で起動します（練習用の[ダミー環境](#ダミー環境)は、指定したときだけ）。
+本体と記録用ブラウザをビルドして、1 つの Pod で起動します（練習用の[ダミーアプリ](#ダミーアプリ)は、指定したときだけ）。
 画面は http://localhost:8089 です。初回はイメージの取得とビルドに時間がかかります。
 更新するときも同じコマンドです。止めるときは次を実行します。データは残ります。
 
@@ -120,7 +120,7 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 
 送信できるホストは、`GANGI_ALLOWED_HOSTS`（固定分）と「ドメイン登録」画面で登録したドメインです。
 
-## ダミー環境
+## ダミーアプリ
 
 手元で試すための環境です。既定では起動しません。使うものを `GANGI_DUMMIES` で選びます（`shop,quarkus` のように複数、`all` は全部）。
 
@@ -129,7 +129,7 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 | `shop` | 練習用のダミー店 | http://localhost:8088 | `dummy/shop/` |
 | `quarkus` | [Quarkus の指標](monitoring.md#quarkus-の指標)を出すアプリ | http://localhost:8091（Pod の中だけ） | `dummy/quarkus/` |
 | `keycloak` | [Keycloak のログイン](scenarios.md#keycloak-でログインする)を試す（ダミー店も起動） | http://localhost:8180 | `dummy/keycloak/` |
-| `kafka` | [Kafka を通る注文](data-mesh.md#kafka-のダミー環境で試す)のラグと到達を試す | http://localhost:8092 | `dummy/kafka/` |
+| `kafka` | [Kafka を通る注文](data-mesh.md#kafka-のダミーアプリで試す)のラグと到達を試す | http://localhost:8092 | `dummy/kafka/` |
 
 ```bash
 GANGI_DUMMIES=shop,keycloak deploy/podman.sh up
@@ -140,7 +140,7 @@ GANGI_DUMMIES=shop,keycloak deploy/podman.sh up
 ただし、手元のブラウザから開くポート（8088、8180、8092）は、`podman.sh up` で選んだ分だけです。
 
 ダミー店の `/admin` で、処理時間、同時処理数、失敗の割合を変えられます。
-Keycloak はメモリを 1GB まで、Kafka は 2 つのコンテナで 1.5GB まで使います。負荷の限界を測るときは止めてください。OpenShift にはダミー環境を作りません。
+Keycloak はメモリを 1GB まで、Kafka は 2 つのコンテナで 1.5GB まで使います。負荷の限界を測るときは止めてください。OpenShift にはダミーアプリを作りません。
 
 ## 初期化
 

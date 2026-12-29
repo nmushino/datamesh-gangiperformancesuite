@@ -99,10 +99,10 @@ deploy/podman.sh up
 ```
 
 画面は http://localhost:8089 です。止めるときは `deploy/podman.sh down` です。
-練習用の[ダミー環境](docs/setup.md#ダミー環境)は、指定したときだけ起動します（`GANGI_DUMMIES=shop deploy/podman.sh up` で、ダミー店が http://localhost:8088 ）。
+練習用の[ダミーアプリ](docs/setup.md#ダミーアプリ)は、指定したときだけ起動します（`GANGI_DUMMIES=shop deploy/podman.sh up` で、ダミー店が http://localhost:8088 ）。
 OpenShift で動かす手順、ログイン、環境変数は [構築と運用](docs/setup.md) を見てください。
 
-### ダミー環境
+### ダミーアプリ
 
 手元で試すためのアプリが4つあります。使うものを `GANGI_DUMMIES` で選びます（`shop,kafka` のように複数、`all` は全部）。
 起動した後から足すときは `deploy/dummy.sh up <名前>`、止めるときは `deploy/dummy.sh down <名前>` です。
@@ -113,9 +113,9 @@ OpenShift で動かす手順、ログイン、環境変数は [構築と運用](
 | `shop` | http://localhost:8088 | 練習用のダミー店。注文して注文の状況を見ます。`/admin` で処理時間、同時処理数、失敗の割合を変えられます。データ到達の確認、契約の検査、カタログ反映、AI評価の接続を試すための代わりの API もあります | 「テンプレートから作る」の droneshop の例 |
 | `quarkus` | http://localhost:8091（Pod の中だけ） | 指標（`/q/metrics`）を出す Quarkus アプリ。クラスタ API の代わりも返すので、Pod 監視を [試せます](docs/monitoring.md#quarkus-の指標) | 対象 `/work` |
 | `keycloak` | http://localhost:8180 | ログインを含むシナリオを試す Keycloak（ダミー店も起動します）。利用者は [realm.json](dummy/keycloak/realm.json) にあります | [ログイン画面](examples/keycloak-login.json)・[トークン](examples/keycloak-token.json) |
-| `kafka` | http://localhost:8092 | 注文を Kafka に流すアプリ。コンシューマーラグとデータの到達を試します。`/admin?delayMs=100` で遅れ、`dropPercent=5` で欠落を作れます（[手順](docs/data-mesh.md#kafka-のダミー環境で試す)） | [注文 API](examples/kafka-orders.json)・[画面操作](examples/kafka-orders-screen.json) |
+| `kafka` | http://localhost:8092 | 注文を Kafka に流すアプリ。コンシューマーラグとデータの到達を試します。`/admin?delayMs=100` で遅れ、`dropPercent=5` で欠落を作れます（[手順](docs/data-mesh.md#kafka-のダミーアプリで試す)） | [注文 API](examples/kafka-orders.json)・[画面操作](examples/kafka-orders-screen.json) |
 
-Keycloak はメモリを 1GB まで、Kafka は 2 つのコンテナで 1.5GB まで使います。OpenShift にはダミー環境を作りません。
+Keycloak はメモリを 1GB まで、Kafka は 2 つのコンテナで 1.5GB まで使います。OpenShift にはダミーアプリを作りません。
 
 ## 使う順番
 

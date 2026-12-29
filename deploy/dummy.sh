@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 手元で試すダミー環境を、Gangi と同じ Pod で起動・停止する。先に deploy/podman.sh up をしておく。
+# 手元で試すダミーアプリを、Gangi と同じ Pod で起動・停止する。先に deploy/podman.sh up をしておく。
 #   deploy/dummy.sh up   [shop] [quarkus] [keycloak] [kafka]   起動（名前を省くと GANGI_DUMMIES の分）
 #   deploy/dummy.sh down [shop] [quarkus] [keycloak] [kafka]   停止（名前を省くと全部）
 # shop      練習用のダミー店。http://localhost:8088
@@ -28,7 +28,7 @@ case "$action" in
   *) echo "使い方: $0 up|down [shop] [quarkus] [keycloak] [kafka]" >&2; exit 1 ;;
 esac
 if [ -z "${names// /}" ]; then
-  echo "起動するダミー環境が指定されていません。例: $0 up shop keycloak（または deploy/local.env に GANGI_DUMMIES を書く）" >&2
+  echo "起動するダミーアプリが指定されていません。例: $0 up shop keycloak（または deploy/local.env に GANGI_DUMMIES を書く）" >&2
   exit 1
 fi
 if [ "$action" = up ] && ! podman pod exists gangi; then
@@ -39,7 +39,7 @@ fi
 for name in $names; do
   case "$name" in
     shop | quarkus | keycloak | kafka) ;;
-    *) echo "ダミー環境の名前は shop、quarkus、keycloak、kafka、all です: $name" >&2; exit 1 ;;
+    *) echo "ダミーアプリの名前は shop、quarkus、keycloak、kafka、all です: $name" >&2; exit 1 ;;
   esac
 done
 

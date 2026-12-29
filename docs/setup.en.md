@@ -39,7 +39,7 @@ In the cloned repository, run:
 deploy/podman.sh up
 ```
 
-This builds the app and the recording browser and starts them in one Pod (the practice [dummy environments](#dummy-environments) only when you ask).
+This builds the app and the recording browser and starts them in one Pod (the practice [dummy apps](#dummy-apps) only when you ask).
 The app is at http://localhost:8089. The first run takes a while to pull and build images.
 Use the same command to update. To stop (data is kept):
 
@@ -120,7 +120,7 @@ npx playwright codegen --save-har=order.har http://localhost:8080
 
 Requests can be sent to `GANGI_ALLOWED_HOSTS` (fixed) and to domains registered on the "Domains" screen.
 
-## Dummy environments
+## Dummy apps
 
 Environments for trying things locally. None starts by default. Choose with `GANGI_DUMMIES` (several as in `shop,quarkus`; `all` for every one).
 
@@ -140,7 +140,7 @@ To add one later use `deploy/dummy.sh up quarkus`; to stop one, `deploy/dummy.sh
 The ports you can open from your own browser (8088, 8180, 8092) are only those chosen at `podman.sh up`.
 
 On the shop's `/admin` you can change processing time, concurrency and failure rate.
-Keycloak uses up to 1 GB of memory and the two Kafka containers up to 1.5 GB, so stop it when measuring the load limit. No dummy environment is created on OpenShift.
+Keycloak uses up to 1 GB of memory and the two Kafka containers up to 1.5 GB, so stop it when measuring the load limit. No dummy app is created on OpenShift.
 
 ## Reset
 

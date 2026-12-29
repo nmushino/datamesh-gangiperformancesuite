@@ -49,7 +49,7 @@ Cookie はホストごとに分けて持ちます。
 | ログイン画面 | 認可の URL を開き、フォームの送信先を取り出して利用者名とパスワードを送り、戻り先の URL を開く。最後にログアウトして確かめる | [keycloak-login.json](../examples/keycloak-login.json) |
 | トークン | トークンの URL に送り、`access_token` を取り出して `Authorization` に付ける。最後に `refresh_token` を送ってログアウトする | [keycloak-token.json](../examples/keycloak-token.json) |
 
-例は[ダミー環境](setup.md#ダミー環境)の `keycloak` 用です。「シナリオ」の画面で取り込み、`localhost` をドメイン登録して使います。
+例は[ダミーアプリ](setup.md#ダミーアプリ)の `keycloak` 用です。「シナリオ」の画面で取り込み、`localhost` をドメイン登録して使います。
 ログアウトを入れないと、繰り返すたびに Keycloak のセッションが増えます。
 本物の対象では、URL、クライアント、利用者を置き換えてください。パスワードは CSV か `${secret.名前}` で渡します。
 画面の記録と HAR の取り込みでも、ログインを作れます。Keycloak のドメインを登録してから記録すると、ログインの通信も取り込み、

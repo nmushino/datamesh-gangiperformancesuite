@@ -99,10 +99,10 @@ deploy/podman.sh up
 ```
 
 The screen is at http://localhost:8089. Stop it with `deploy/podman.sh down`.
-The practice [dummy environments](docs/setup.en.md#dummy-environments) start only when you ask (`GANGI_DUMMIES=shop deploy/podman.sh up` puts the dummy shop at http://localhost:8088).
+The practice [dummy apps](docs/setup.en.md#dummy-apps) start only when you ask (`GANGI_DUMMIES=shop deploy/podman.sh up` puts the dummy shop at http://localhost:8088).
 For OpenShift, sign-in and environment variables, see [Setup and operation](docs/setup.en.md).
 
-### Dummy environments
+### Dummy apps
 
 There are four apps for trying things locally. Pick them with `GANGI_DUMMIES` (several as in `shop,kafka`, or `all`).
 To add one later run `deploy/dummy.sh up <name>`, and `deploy/dummy.sh down <name>` to stop it.
@@ -115,7 +115,7 @@ Choose `shop`, `keycloak` and `kafka`, which you open in a browser, at `podman.s
 | `keycloak` | http://localhost:8180 | Keycloak for scenarios with sign-in (the shop starts too). Users are in [realm.json](dummy/keycloak/realm.json) | [Login screen](examples/keycloak-login.json), [token](examples/keycloak-token.json) |
 | `kafka` | http://localhost:8092 | An app that sends orders through Kafka, for consumer lag and data arrival. `/admin?delayMs=100` adds delay and `dropPercent=5` drops messages ([steps](docs/data-mesh.en.md#trying-it-with-the-kafka-dummy)) | [Order API](examples/kafka-orders.json), [screen operation](examples/kafka-orders-screen.json) |
 
-Keycloak uses up to 1 GB of memory and Kafka up to 1.5 GB in two containers. No dummy environments are created on OpenShift.
+Keycloak uses up to 1 GB of memory and Kafka up to 1.5 GB in two containers. No dummy apps are created on OpenShift.
 
 ## Order of use
 

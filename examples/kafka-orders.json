@@ -1,7 +1,7 @@
 {
   "format": "gangi-scenario",
   "version": 1,
-  "name": "Kafka の注文（ダミー環境）",
+  "name": "Kafka の注文（ダミーアプリ）",
   "baseUrl": "http://localhost:8092",
   "csv": "item,qty\nA,1\nB,2\n",
   "steps": [

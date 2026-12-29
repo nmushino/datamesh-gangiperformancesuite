@@ -25,7 +25,7 @@
 - カタログへの反映には、OpenMetadata 側でデータプロダクトのカスタムプロパティ `loadTestResult`（文字列）の定義と、
   環境変数 `GANGI_SECRET_OPENMETADATA`（ボットのトークン）が必要です。実際の OpenMetadata では未確認です。
 
-## Kafka のダミー環境で試す
+## Kafka のダミーアプリで試す
 
 `GANGI_DUMMIES` に `kafka` を入れて起動すると（または `deploy/dummy.sh up kafka`）、Kafka と、注文を Kafka の `orders`
 トピックに流すアプリ（http://localhost:8092）が動きます。コンシューマー（`dummy-orders`）が処理した注文だけが読めます。
