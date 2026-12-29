@@ -118,6 +118,16 @@ public class TargetGuard {
     }
 
     /** base にパスをつなぐ。差し込み後のパスで別ホストへ向くものは拒否する。 */
+    /** 登録したドメインの URL か。 */
+    boolean permits(String url) {
+        try {
+            checkBase(url);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     /** パスに URL を書いたステップは、登録したドメインに限る。ホストに差し込みは使えない。 */
     void checkStepHosts(java.util.List<Model.Step> steps) {
         for (var step : steps) {

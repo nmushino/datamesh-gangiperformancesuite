@@ -1301,4 +1301,6 @@ window.GANGI_EN = [
 ["送信から p{}", "p{} from send"],
 ["直前の地点から p{}", "p{} from previous point"],
 ["対象外のホストへは送れません（送り先は、いずれかのステップのパスに URL で書いてください）: {}", "Cannot send to a host outside the target (write the destination as a URL in the path of one of the steps): {}"],
+["許可されていないホストへは送れません（「ドメイン登録」で登録してください）: {}", "Cannot send to a host that is not allowed (register it under \"Domains\"): {}"],
+["別のホストへの通信は含まれません（「ドメイン登録」に登録すると取り込みます）: {}", "Traffic to another host is left out (register it under \"Domains\" to import it): {}"],
 ];

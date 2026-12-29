@@ -18,15 +18,18 @@ final class Watcher {
     private final Stats baseline = new Stats();
     private final Stats loaded = new Stats();
     private final Map<String, Long> errors = new ConcurrentHashMap<>();
+    private final java.util.function.Predicate<String> registered;
     private final ArrivalTracker arrivals;
     private volatile boolean underLoad;
     private volatile boolean running = true;
     private Thread thread;
 
-    Watcher(Model.Scenario scenario, URI base, HttpClient http, int percentile) {
+    Watcher(Model.Scenario scenario, URI base, HttpClient http, int percentile,
+            java.util.function.Predicate<String> registered) {
         this.scenario = scenario;
         this.base = base;
         this.http = http;
+        this.registered = registered;
         this.arrivals = new ArrivalTracker(http, scenario.steps(), errors, percentile);
     }
 
@@ -41,7 +44,7 @@ final class Watcher {
                     }
                     vars.put("vu", "1");
                     vars.put("iteration", String.valueOf(iteration));
-                    iterate(new ScenarioClient(http, base, vars).allow(scenario.steps()));
+                    iterate(new ScenarioClient(http, base, vars).allow(registered));
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

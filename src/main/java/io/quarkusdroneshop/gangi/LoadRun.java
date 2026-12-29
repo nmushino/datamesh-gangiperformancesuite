@@ -54,7 +54,7 @@ public class LoadRun {
 
     private final String id = UUID.randomUUID().toString().substring(0, 8);
     /** 混ぜて実行するシナリオの1本分。 */
-    record Part(Model.Scenario scenario, URI base, int weight) {
+    record Part(Model.Scenario scenario, URI base, int weight, java.util.function.Predicate<String> registered) {
     }
 
     private final List<Part> parts;
@@ -153,7 +153,7 @@ public class LoadRun {
     }
 
     void watch(Model.Scenario scenario, URI base) {
-        watchers.add(new Watcher(scenario, base, http, config.percentile()));
+        watchers.add(new Watcher(scenario, base, http, config.percentile(), parts.get(0).registered()));
     }
 
     void lag(java.net.http.HttpRequest request) {
@@ -570,7 +570,7 @@ public class LoadRun {
                 }
                 vars.put("vu", String.valueOf(index + 1));
                 vars.put("iteration", String.valueOf(iteration));
-                var client = new ScenarioClient(http, part.base(), vars).allow(part.scenario().steps());
+                var client = new ScenarioClient(http, part.base(), vars).allow(part.registered());
                 for (int n = 0; n < part.scenario().steps().size() && running && index < target; n++) {
                     var step = part.scenario().steps().get(n);
                     int s = offsets[chosen] + n;

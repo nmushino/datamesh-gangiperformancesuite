@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import tools.jackson.databind.JsonNode;
@@ -38,6 +39,12 @@ public final class HarImporter {
     }
 
     public static Imported parse(JsonNode har, boolean skipStatic, boolean mask, boolean detectCsrf) {
+        return parse(har, skipStatic, mask, detectCsrf, url -> false);
+    }
+
+    /** registered は、最初のホストのほかに取り込んでよい URL（登録したドメイン）。 */
+    public static Imported parse(JsonNode har, boolean skipStatic, boolean mask, boolean detectCsrf,
+            Predicate<String> registered) {
         var entries = har.path("log").path("entries");
         if (!entries.isArray() || entries.isEmpty()) {
             throw new IllegalArgumentException("HAR に通信がありません");
@@ -45,6 +52,7 @@ public final class HarImporter {
         var steps = new ArrayList<Model.Step>();
         var responses = new ArrayList<String>();
         var locations = new ArrayList<String>();
+        var urls = new ArrayList<URI>();
         var warnings = new ArrayList<String>();
         String origin = null;
         int skipped = 0;
@@ -74,8 +82,10 @@ public final class HarImporter {
             }
             if (origin == null) {
                 origin = thisOrigin;
-            } else if (!origin.equals(thisOrigin)) {
-                warnings.add("別のホストへの通信は含まれません: " + thisOrigin);
+            }
+            boolean other = !origin.equals(thisOrigin);
+            if (other && !registered.test(thisOrigin)) {
+                warnings.add("別のホストへの通信は含まれません（「ドメイン登録」に登録すると取り込みます）: " + thisOrigin);
                 skipped++;
                 continue;
             }
@@ -104,9 +114,12 @@ public final class HarImporter {
                         (int) (gap * 3 / 2)));
             }
             int status = response.path("status").asInt(0);
-            steps.add(new Model.Step((steps.size() + 1) + " " + method + " " + uri.getPath(), method, path, headers,
+            urls.add(URI.create(thisOrigin + path));
+            steps.add(new Model.Step((steps.size() + 1) + " " + method + " " + uri.getPath(), method,
+                    other ? thisOrigin + path : path, headers,
                     body, status <= 0 || status == 304 ? "200" : String.valueOf(status),
-                    heading(status, mime, content(response.path("content"))), new ArrayList<>(),
+                    // 別のホスト（ログイン画面など）の見出しは、言語で変わるので確かめない
+                    other ? "" : heading(status, mime, content(response.path("content"))), new ArrayList<>(),
                     500, 1500));
             responses.add(content(response.path("content")));
             String location = null;
@@ -121,6 +134,8 @@ public final class HarImporter {
             throw new IllegalArgumentException("取り込める通信がありません（画像などを除くと0件です）");
         }
         if (detectCsrf) {
+            linkRedirects(steps, urls, locations);
+            linkActions(steps, urls, responses);
             linkTokens(steps, responses);
             linkCsrf(steps, responses, warnings);
             linkHidden(steps, responses);
@@ -146,6 +161,60 @@ public final class HarImporter {
         }
         return new Imported(origin, steps, skipped, warnings.stream().distinct().toList(),
                 Correlator.find(steps, seen));
+    }
+
+    /** 前の応答の Location に飛んだステップは、毎回その Location を使う（認可コードなどは1回しか使えない）。 */
+    private static void linkRedirects(List<Model.Step> steps, List<URI> urls, List<String> locations) {
+        int count = 0;
+        for (int i = 1; i < steps.size(); i++) {
+            var url = urls.get(i);
+            for (int j = i - 1; j >= 0 && steps.get(i).method().equals("GET"); j--) {
+                var location = uri(locations.get(j) == null ? "" : locations.get(j));
+                boolean relative = locations.get(j) != null && locations.get(j).startsWith("/");
+                if (relative) {
+                    location = urls.get(j).resolve(locations.get(j).replace(" ", "%20"));
+                }
+                if (location == null || !location.toString().equals(url.toString())) {
+                    continue;
+                }
+                boolean sameAsTarget = url.getRawAuthority().equals(urls.get(0).getRawAuthority());
+                // 変わらない行き先（同じホストの固定のパス）はそのまま。相対の Location は対象のホストの分だけ使う
+                if (sameAsTarget && url.getRawQuery() == null
+                        || relative && !urls.get(j).getRawAuthority().equals(urls.get(0).getRawAuthority())) {
+                    break;
+                }
+                var name = "redirect" + (++count == 1 ? "" : count);
+                steps.get(j).extracts().add(new Model.Extract(name, "header", "location"));
+                steps.set(i, with(steps.get(i), steps.get(i).headers(), steps.get(i).body(), "${" + name + "}"));
+                break;
+            }
+        }
+    }
+
+    /** 毎回変わる送信先（ログイン画面のフォームなど）は、前の画面の action から取り出す。 */
+    private static void linkActions(List<Model.Step> steps, List<URI> urls, List<String> responses) {
+        int count = 0;
+        for (int i = 1; i < steps.size(); i++) {
+            var url = urls.get(i);
+            if (!steps.get(i).method().equals("POST") || url.getRawQuery() == null) {
+                continue;
+            }
+            var full = url.toString().substring(0, url.toString().indexOf('?'));
+            for (int j = i - 1; j >= 0; j--) {
+                var html = responses.get(j).replace("&amp;", "&");
+                var written = html.contains("action=\"" + url + "\"") ? full
+                        : html.contains("action=\"" + url.getRawPath() + "?" + url.getRawQuery() + "\"") ? url.getRawPath()
+                                : null;
+                if (written == null) {
+                    continue;
+                }
+                var name = "action" + (++count == 1 ? "" : count);
+                steps.get(j).extracts().add(new Model.Extract(name, "regex",
+                        "action=\"(" + Pattern.quote(written) + "\\?[^\"]*)\""));
+                steps.set(i, with(steps.get(i), steps.get(i).headers(), steps.get(i).body(), "${" + name + "}"));
+                break;
+            }
+        }
     }
 
     private static boolean asksBasic(JsonNode response) {

@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -53,8 +54,8 @@ final class ScenarioClient {
     private final Set<String> given;
     /** Cookie はホストごとに持つ。ログイン先（Keycloak など）の分を、対象に送らない。 */
     private final Map<String, Map<String, String>> cookies = new LinkedHashMap<>();
-    /** シナリオに URL で書いた宛先。対象のほかに送ってよいのは、ここだけ。 */
-    private Set<String> origins = Set.of();
+    /** 対象のほかに送ってよい URL（登録したドメイン）。 */
+    private Predicate<String> registered = url -> false;
 
     /** プレビュー用に、直前に送った内容と受けた内容を残す。負荷試験では使わない。 */
     record Exchange(String url, Map<String, String> headers, String body, String response, boolean html) {
@@ -70,9 +71,8 @@ final class ScenarioClient {
         this.given = Set.copyOf(vars.keySet());
     }
 
-    ScenarioClient allow(List<Model.Step> steps) {
-        origins = steps.stream().map(Model.Step::path).filter(p -> p != null && p.matches("(?i)https?://.*"))
-                .map(ScenarioClient::origin).collect(Collectors.toSet());
+    ScenarioClient allow(Predicate<String> registered) {
+        this.registered = registered;
         return this;
     }
 
@@ -80,7 +80,7 @@ final class ScenarioClient {
         return url.replaceFirst("^([a-zA-Z]+://[^/?#]*).*$", "$1").toLowerCase(Locale.ROOT);
     }
 
-    /** ステップの宛先。/ で始まるパスは対象、URL は対象かシナリオに書いた宛先に限る。 */
+    /** ステップの宛先。/ で始まるパスは対象、URL は対象か登録したドメインに限る。 */
     private URI destination(String path) {
         var whole = path == null ? null : WHOLE.matcher(path);
         var value = whole != null && whole.matches() ? vars.get(whole.group(1)) : null;
@@ -91,8 +91,8 @@ final class ScenarioClient {
             return TargetGuard.resolve(base, url);
         }
         var origin = origin(url);
-        if (!origin.equals(origin(base.toString())) && !origins.contains(origin)) {
-            throw new IllegalStateException("対象外のホストへは送れません（送り先は、いずれかのステップのパスに URL で書いてください）: " + origin);
+        if (!origin.equals(origin(base.toString())) && !registered.test(origin)) {
+            throw new IllegalStateException("許可されていないホストへは送れません（「ドメイン登録」で登録してください）: " + origin);
         }
         return URI.create(url.replace(" ", "%20"));
     }

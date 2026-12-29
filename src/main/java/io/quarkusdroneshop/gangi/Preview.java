@@ -61,7 +61,7 @@ final class Preview {
         boolean form = headers.entrySet().stream().anyMatch(h -> h.getKey().equalsIgnoreCase("content-type")
                 && h.getValue().contains("x-www-form-urlencoded"));
         var base = s.baseUrl().replaceAll("/+$", "");
-        return new Step(step.name(), step.method(), base + fill(step.path(), vars, true), hide(headers),
+        return new Step(step.name(), step.method(), (absolute(step.path()) ? "" : base) + fill(step.path(), vars, true), hide(headers),
                 fill(step.body(), vars, form), null, null, null, null, null, null);
     }
 
@@ -83,7 +83,8 @@ final class Preview {
             var map = new LinkedHashMap<String, Object>();
             map.put("name", step.name());
             map.put("method", step.method());
-            map.put("url", base + fill(step.path(), vars, true, false));
+            map.put("url", (absolute(step.path()) ? "" : base) + fill(step.path(), vars, true, false));
+            map.put("base", base);
             map.put("headers", headers);
             map.put("body", fill(step.body(), vars, form, false));
             map.put("expectStatus", step.expectStatus());
@@ -92,6 +93,11 @@ final class Preview {
             steps.add(map);
         }
         return steps;
+    }
+
+    /** URL を書いたパスと、パス全体が取り出した値のものは、対象の URL を前に付けない。 */
+    private static boolean absolute(String path) {
+        return path.matches("(?i)(https?://|\\$\\{[^}]+}$).*");
     }
 
     static Step sent(Model.Step step, ScenarioClient.Exchange e, ScenarioClient.Result r) {

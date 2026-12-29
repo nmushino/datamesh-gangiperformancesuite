@@ -176,7 +176,7 @@ public class RunService {
                     saved.steps().stream().map(Model.Step::withoutArrival).toList(), saved.csv(), saved.updatedAt());
             guard.checkArrivals(scenario.steps());
             guard.checkStepHosts(scenario.steps());
-            return new LoadRun.Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight());
+            return new LoadRun.Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight(), guard::permits);
         }).toList();
     }
 

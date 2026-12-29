@@ -226,7 +226,8 @@ public class ApiResource {
         if (request.har() == null) {
             throw new IllegalArgumentException("HAR ファイルを指定してください");
         }
-        var imported = HarImporter.parse(request.har(), request.skipStatic(), request.mask(), request.detectCsrf());
+        var imported = HarImporter.parse(request.har(), request.skipStatic(), request.mask(), request.detectCsrf(),
+                guard::permits);
         var scenario = save(UUID.randomUUID().toString(), new Model.Scenario(null, request.name(), imported.baseUrl(),
                 imported.steps(), "", null));
         store.put("candidates", scenario.id(), new Candidates(imported.candidates()));
@@ -272,7 +273,7 @@ public class ApiResource {
         } else {
             try (var http = ScenarioClient.newHttpClient()) {
                 guard.checkStepHosts(s.steps());
-                var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(s.steps());
+                var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(guard::permits);
                 client.capture = true;
                 for (var step : s.steps()) {
                     client.last = null;
@@ -307,7 +308,7 @@ public class ApiResource {
         var found = new LinkedHashMap<String, Choices.Field>();
         try (var http = ScenarioClient.newHttpClient()) {
             guard.checkStepHosts(s.steps());
-            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(s.steps());
+            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(guard::permits);
             client.capture = true;
             for (var step : s.steps()) {
                 if (!step.method().equals("GET")) {
@@ -338,7 +339,7 @@ public class ApiResource {
         var results = new ArrayList<Trial>();
         try (var http = ScenarioClient.newHttpClient()) {
             guard.checkStepHosts(s.steps());
-            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(s.steps());
+            var client = new ScenarioClient(http, guard.checkBase(s.baseUrl()), vars).allow(guard::permits);
             guard.checkArrivals(s.steps());
             for (var step : s.steps()) {
                 long sent = System.nanoTime();

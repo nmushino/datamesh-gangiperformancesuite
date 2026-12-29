@@ -120,11 +120,30 @@ function extract(step, body, headers, vars) {
 }
 
 async function runStep(page, step, vars, quiet = false) {
-  const url = new URL(fill(step.url, encodedVars(vars)));
+  // URL 全体が取り出した値のときは、そのまま使う
+  const whole = /^\$\{([^}]+)\}$/.exec(step.url);
+  const url = whole && vars[whole[1]] ? new URL(vars[whole[1]].replace(/&amp;/g, '&'), step.base)
+    : new URL(fill(step.url, encodedVars(vars)), step.base);
   const headers = Object.fromEntries(Object.entries(step.headers || {}).map(([k, v]) => [k, fill(v, vars)]));
   const type = Object.entries(headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] || '';
   const form = type.includes('x-www-form-urlencoded');
   const body = fill(step.body, form ? encodedVars(vars) : vars);
+  // ブラウザはリダイレクトを自動で追う。追った先は、次のステップでもう一度開かない（認可コードは1回しか使えない）
+  if (!page.seen) {
+    page.seen = new Map();
+    page.on('response', r => {
+      if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) page.seen.set(r.url(), r);
+    });
+  }
+  const followed = step.method === 'GET' && page.seen.get(url.href);
+  if (followed) {
+    page.seen.delete(url.href);
+    const last = await followed.allHeaders();
+    return {page: false, status: followed.status(), body: await followed.text().catch(() => ''), headers: last,
+      html: (last['content-type'] || '').includes('html'), ms: followed.request().timing().responseEnd,
+      sent: {url: url.href, headers: await followed.request().allHeaders(), body: null}};
+  }
+  page.seen.clear();
   let response = null;
   if (step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
     if (!quiet) await markLink(page, url);

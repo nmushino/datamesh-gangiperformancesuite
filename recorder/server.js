@@ -28,7 +28,7 @@ async function start({url, allowedHosts, steps}) {
   fs.rmSync(path.dirname(HAR), {recursive: true, force: true});
   fs.mkdirSync(path.dirname(HAR), {recursive: true, mode: 0o700});
   // steps があれば、記録ではなく画面での再生
-  if (steps && !steps.every(step => allowed(new URL(step.url.replace(/\$\{[^}]*}/g, 'x')).hostname, hosts))) throw new Error('許可されていないURLです');
+  if (steps && !steps.every(step => allowed(new URL(step.url.replace(/\$\{[^}]*}/g, 'x'), step.base).hostname, hosts))) throw new Error('許可されていないURLです');
   const s = {url, processes: [], progress: steps ? {done: false, steps: steps.map(t => ({name: t.name, state: '待ち'}))} : null, results: []};
   try {
     const xvfb = spawn('Xvfb', [':99', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], {stdio: 'ignore'});
@@ -117,7 +117,7 @@ http.createServer(async (req, res) => {
       for await (const chunk of req) body += chunk;
       const {allowedHosts, steps} = JSON.parse(body);
       const hosts = (allowedHosts || []).map(h => h.trim().toLowerCase());
-      if (!steps.every(step => allowed(new URL(step.url.replace(/\$\{[^}]*}/g, 'x')).hostname, hosts))) throw new Error('許可されていないURLです');
+      if (!steps.every(step => allowed(new URL(step.url.replace(/\$\{[^}]*}/g, 'x'), step.base).hostname, hosts))) throw new Error('許可されていないURLです');
       send(res, 200, JSON.stringify({steps: await measure({steps, allowed: host => allowed(host, hosts)})}));
     } catch (e) {
       send(res, 500, JSON.stringify({message: String(e.message || e).split('\n')[0]}));
