@@ -56,7 +56,7 @@ response times. "Screen display time details" below shows medians of these items
 | First paint | Until something is first painted (FCP) |
 | Displayed | Until loading has finished and the largest element is painted (the later of load and LCP) |
 | JavaScript execution | Time the browser spent running JavaScript |
-| Style and layout | Time spent computing styles and layout |
+| Received to displayed | "Displayed" minus "Response received" (of the medians). Includes loading images and other files, JavaScript and painting |
 
 - Each run starts with no cache. Images, CSS and JavaScript are loaded.
 - **Tests that measure it are judged by display time.** For each step, p90 / p95 of "Displayed" (steps that open a page) or of the
@@ -67,6 +67,12 @@ response times. "Screen display time details" below shows medians of these items
 - Values are affected by the speed and load of the machine running the recorder.
 - Orders and other operations are performed once more for every measurement.
 - Requests that do not open a page (API calls) are not measured.
+
+### Colours for values over target
+
+In reports, response and display times are green within the target, orange when they exceed it by less than 50%, and red
+by 50% or more (both with a background). In the details, "Received to displayed" turns red at 500 ms or more.
+The 50% and 500 ms can be changed under "Report colours" on the settings screen (pass/fail does not change).
 
 ## Load generator check
 

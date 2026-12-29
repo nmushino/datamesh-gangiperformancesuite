@@ -880,6 +880,11 @@ async function settings() {
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
       <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
+  <section><h2>レポートの色分け</h2>
+    <p class="muted">目標を超えた値の色と、表示に時間がかかった画面の目印を決めます。合否は変わりません。保存済みのレポートにも適用します。</p>
+    <div class="grid"><div><label for="missPct">赤にする超過の割合（%以上。未満はオレンジ）</label><input id="missPct" type="number" min="1" max="1000" value="${window.gangiFeatures.missPercent}"></div>
+      <div><label for="gapMs">「受信から表示まで」を赤文字にする時間（ms以上）</label><input id="gapMs" type="number" min="1" max="60000" value="${window.gangiFeatures.renderGapMillis}"></div></div>
+    <div class="actions"><button type="button" class="primary" id="colorSave">保存</button><span id="colorSaved" class="muted" role="status"></span></div></section>
   <section><h2>データメッシュの機能</h2>
     <label class="check"><input type="checkbox" id="meshOn" ${document.body.classList.contains('no-mesh') ? '' : 'checked'}>データメッシュの機能を使う</label>
     <p class="muted">外すと、データプロダクトの評価、データ到達の確認、コンシューマーラグ、他ドメインへの影響、カタログへの反映を表示せず、テストでも確認しません。登録した内容は残ります。</p>
@@ -897,9 +902,17 @@ async function settings() {
     <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
     <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
     <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
-  $('meshOn').onchange = guard(async () => {
-    await api('/features', {method: 'PUT', body: {dataMesh: $('meshOn').checked}});
+  // 1件の設定にまとめて保存するので、変えない項目は今の値を送る
+  const saveFeatures = async change => {
+    await api('/features', {method: 'PUT', body: {...window.gangiFeatures, ...change}});
     await applyFeatures();
+  };
+  $('colorSave').onclick = guard(async () => {
+    await saveFeatures({missPercent: Number($('missPct').value), renderGapMillis: Number($('gapMs').value)});
+    $('colorSaved').textContent = '保存しました。';
+  });
+  $('meshOn').onchange = guard(async () => {
+    await saveFeatures({dataMesh: $('meshOn').checked});
     $('meshSaved').textContent = '保存しました。';
   });
   $('splan').onclick = guard(async () => {
@@ -1033,7 +1046,7 @@ async function test(id) {
       <label class="check"><input type="checkbox" id="think">シンキング時間を入れる</label>
       <h2 style="margin-top:18px">画面の表示時間</h2>
       <label class="check"><input type="checkbox" id="render">画面の表示時間も測る</label>
-      <p class="muted">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行、配置の時間を測ります（recorder コンテナが必要）。1つの人数で20回以上測れると、画面を開くステップの合否と「快適に使える上限」を表示時間で判定します（20回未満は参考値）。注文などの操作は、その回数だけ追加で実行されます。限界を探すテストでは測りません。</p>
+      <p class="muted">負荷の間、記録用ブラウザで1人分を繰り返し動かし、表示の完了、JavaScript の実行の時間を測ります（recorder コンテナが必要）。1つの人数で20回以上測れると、画面を開くステップの合否と「快適に使える上限」を表示時間で判定します（20回未満は参考値）。注文などの操作は、その回数だけ追加で実行されます。限界を探すテストでは測りません。</p>
       <p class="muted">性能テストと耐久テストは入れる、限界テストは入れないが標準です。外すと、応答を受けたらすぐ次を送ります。同じ人数でも負荷が大きく増えます。秒数はシナリオの編集で指定します。</p>
       <h2 style="margin-top:18px">完了時間</h2><div class="grid"><div><label for="mins">所要時間（分、空欄は指定しない）</label><input id="mins" type="number" min="1" max="1440"></div>
       <div><label for="until">または終了時刻</label><input id="until" type="time"></div></div>
@@ -1550,6 +1563,7 @@ async function report(id) {
 const routes = {dashboard, domains, scenarios, preview, edit, pods, test, running, report, reports, compare, settings, schedules};
 const applyFeatures = async () => {
   const features = await api('/features');
+  window.gangiFeatures = features;
   document.body.classList.toggle('no-mesh', !features.dataMesh);
   return features;
 };

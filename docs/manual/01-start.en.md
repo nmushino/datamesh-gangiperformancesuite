@@ -40,7 +40,7 @@ The first screen. Click the logo at the top left to return at any time.
 |---|---|
 | Menu | Domains, New scenario, Pod monitoring, Run test, Running, Reports |
 | JA / EN | Display language, saved in the browser |
-| Bell | Notifications of test runs, scheduled runs and new reports (per browser) |
+| Bell | Notifications of scheduled runs and their reports (per browser). Tests you run by hand are not announced |
 | Calendar | Scheduled runs |
 | Gear | Settings |
 

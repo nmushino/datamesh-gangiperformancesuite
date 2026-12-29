@@ -664,12 +664,16 @@ public class ApiResource {
     @GET
     @Path("/features")
     public Model.Features features() {
-        return store.list("features", Model.Features.class).stream().findFirst().orElse(new Model.Features(true));
+        return store.list("features", Model.Features.class).stream().findFirst().orElse(new Model.Features(true, null, null));
     }
 
     @PUT
     @Path("/features")
     public void saveFeatures(Model.Features features) {
+        if (features.missPercent() < 1 || features.missPercent() > 1000 || features.renderGapMillis() < 1
+                || features.renderGapMillis() > 60_000) {
+            throw new IllegalArgumentException("超過の割合は1〜1000%、表示までの時間は1〜60000ms で指定してください");
+        }
         store.put("features", "default", features);
     }
 

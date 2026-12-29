@@ -201,3 +201,11 @@ tr:has(.diff.worse)>td{background:#fdecea}tr:has(.diff.better)>td{background:#e8
 .byTimer{display:inline-block;vertical-align:middle;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700;letter-spacing:0;white-space:nowrap;background:#e8defa;color:#4b2a86}
 /* 「全体」の行は、各リクエストの行と区別する */
 .with-total tbody tr:last-child>td{background:#dde7f6;border-top:2px solid #a9b4be;font-weight:600}
+/* 2段の見出し。まとまりの境目に線を入れる */
+thead th.group{text-align:center;border-left:1px solid #a9b4be;border-right:1px solid #a9b4be}
+thead th.edge{border-left:1px solid #a9b4be}
+/* 目標を超えた値。超過が50%未満はオレンジ、50%以上は赤 */
+.miss-low,.miss-high{font-weight:600;white-space:nowrap}
+.miss-low{color:#8a4b00}.miss-high{color:#a4161a}
+td:has(.miss-low),.with-total tbody tr:last-child>td:has(.miss-low){background:#fde8c8}
+td:has(.miss-high),.with-total tbody tr:last-child>td:has(.miss-high){background:#f8d0cc}

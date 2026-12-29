@@ -58,7 +58,7 @@ For OpenShift, sign-in and environment variables, see [Setup and operation](docs
 
 The first screen (click the logo to return) is the dashboard. It shows the running test, the latest result and the trend
 of the comfortable user count, along with a guide from registering a domain to running a test.
-The bell in the header reports test runs, scheduled runs and new reports (per browser; no OS notifications).
+The bell in the header reports when scheduled runs start and finish, and their reports. Tests you run by hand are not announced (per browser; no OS notifications).
 
 "Domains" → "New scenario" (choose a domain) → "Run test". A scenario for an unregistered domain cannot be saved.
 `deploy/podman.sh up` has no fixed domain by default, so register `localhost` to use the dummy shop.

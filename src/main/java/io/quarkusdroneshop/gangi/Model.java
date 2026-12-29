@@ -72,9 +72,15 @@ public final class Model {
     }
 
     /** 使う機能の切り替え。dataMesh が false なら、データメッシュ向けの確認を行わず、表示もしない。 */
-    public record Features(Boolean dataMesh) {
+    /**
+     * missPercent はレポートの色分けで、目標の超過がこの割合（%）未満ならオレンジ、以上なら赤。
+     * renderGapMillis は、応答の受信から表示の完了までがこの時間以上なら赤文字にする。どちらも合否には使わない。
+     */
+    public record Features(Boolean dataMesh, Integer missPercent, Integer renderGapMillis) {
         public Features {
             dataMesh = dataMesh == null || dataMesh;
+            missPercent = missPercent == null ? 50 : missPercent;
+            renderGapMillis = renderGapMillis == null ? 500 : renderGapMillis;
         }
     }
 

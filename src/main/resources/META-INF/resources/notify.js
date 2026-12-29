@@ -1,5 +1,5 @@
 'use strict';
-/* ベルの通知。テストの開始、定期実行、新しいレポート。画面を開いている間に調べ、閉じていた間の分は次に開いたときに出す */
+/* ベルの通知。定期実行の開始、結果、レポート。手動で実行したテストは、画面で見ているので知らせない。画面を開いている間に調べ、閉じていた間の分は次に開いたときに出す */
 const NOTIFY_KEY = 'gangi.notify';
 const BELL_MAX = 30;
 let bellRunning = false;
@@ -27,15 +27,14 @@ async function bellCheck() {
   const old = bellLoad();
   const state = old || {items: [], runs: [], reports: [], schedules: {}};
   const push = (text, href) => state.items.unshift({text, href, at: Date.now(), read: false});
-  bellRunning = !!status && !status.finished;
+  bellRunning = !!status && !status.finished && schedules.some(s => s.lastRunId === status.id);
   if (bellRunning && !state.runs.includes(status.id)) {
-    const scheduled = schedules.some(s => s.lastRunId === status.id);
-    push(`${scheduled ? '定期実行' : 'テスト'}を実行中です：${status.scenarioName}`, '#running');
+    push(`定期実行を実行中です：${status.scenarioName}`, '#running');
     state.runs = [status.id, ...state.runs].slice(0, BELL_MAX);
   }
   for (const r of [...list].reverse()) {
     // 初めて開いたときは、今あるレポートは知らせない
-    if (old && !state.reports.includes(r.id)) {
+    if (old && r.scheduled && !state.reports.includes(r.id)) {
       push(`レポートを作成しました：${reportName(r)}（${r.passed ? '合格' : '不合格'}）`, '#report/' + r.id);
     }
   }
