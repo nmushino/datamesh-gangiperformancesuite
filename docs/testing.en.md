@@ -29,8 +29,7 @@ running out of memory (OOM), with the Java process using about 3.5 GB. For stabl
 | Ramp | 500 users about every 10 s |
 
 - At 20,500 users: about 6,500 requests/s, p95 response about 0.14 s, about 700 open connections.
-- 49,000 is calculated from the elapsed time and the ramp. Reports are saved when a test ends, so the run that was killed
-  left no record.
+- 49,000 is calculated from the elapsed time and the ramp.
 - The limit depends on the scenario (think time, response size), how fast the target answers and the memory available.
   Before a large run, step up gradually in your own environment.
 
