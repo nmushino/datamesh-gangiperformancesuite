@@ -16,8 +16,8 @@ The report plots these against the number of virtual users:
 
 ## Load generation limit (reference)
 
-In the environment below, **the estimated limit was about 49,000 virtual users**. At about 49,000 users Gangi was killed for
-running out of memory (OOM), with the Java process using about 3.5 GB. For stable runs, we recommend **up to 40,000 users**.
+In the environment below, **the estimated limit was about 49,000 virtual users**. At about 49,000 users the whole Podman machine
+ran out of memory and Gangi was killed (OOM), with the Java process using about 3.5 GB. For stable runs, we recommend **up to 40,000 users**.
 
 | Item | Value |
 |---|---|
@@ -32,6 +32,24 @@ running out of memory (OOM), with the Java process using about 3.5 GB. For stabl
 - 49,000 is calculated from the elapsed time and the ramp.
 - The limit depends on the scenario (think time, response size), how fast the target answers and the memory available.
   Before a large run, step up gradually in your own environment.
+
+### Memory is decided by connections waiting for an answer
+
+Most memory goes to **connections waiting for the target to answer**, not to the number of virtual users. When the target
+slows down, connections pile up and memory grows quickly. After the run above, the HttpClient buffer was reduced from 16 KB
+to 4 KB (`deploy/Dockerfile`) and these values were measured. The target was a light test server in the same Pod; the
+scenario and ramp were as above.
+
+| Condition | Requests/s | Container memory |
+|---|---|---|
+| 20,000 users, about 0.1 s response | about 5,900 | about 0.6 GB (with 16 KB) |
+| 50,000 users, about 0.1 s response | about 14,700 | about 1.2 GB (with 16 KB) |
+| 20,000 users, about 5 s response | about 2,400 | about 2.3 GB (16 KB) → about 1.5 GB (4 KB) |
+
+- Live objects were about 6.5 KB per virtual user, and about 40 KB (16 KB buffer) → 20 KB (4 KB) per waiting connection
+  (rough figures).
+- Each value was measured once, for a short time at each level. Holding 50,000 users for long, and OpenShift, are not verified.
+- At about 5 s response, 30,000 users still ran the machine (6 GB) out of memory with 4 KB.
 
 ## Maximum user limit
 

@@ -9,4 +9,5 @@ FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:latest
 COPY --from=build /build/target/quarkus-app /deployments
 ENV GANGI_DATA_DIR=/deployments/data
 EXPOSE 8089
-CMD ["java", "-XX:MaxRAMPercentage=75", "-jar", "/deployments/quarkus-run.jar"]
+# HttpClient の作業領域は既定で 16KB。返事待ちの接続が増えると大きく効くので、4KB にする
+CMD ["java", "-XX:MaxRAMPercentage=75", "-Djdk.httpclient.bufsize=4096", "-jar", "/deployments/quarkus-run.jar"]
