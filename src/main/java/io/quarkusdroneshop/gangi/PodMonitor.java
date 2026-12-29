@@ -120,6 +120,10 @@ final class PodMonitor {
         double requestSeconds = 0;
         double rps = 0;
         boolean served = false;
+        Double dbActive = null;
+        Double dbAwaiting = null;
+        double dbAcquired = 0;
+        double dbWait = 0;
         for (var p : pods) {
             var now = p.jvm();
             if (now == null) {
@@ -157,6 +161,19 @@ final class PodMonitor {
             if (now.threads() != null) {
                 threads.add(now.threads());
             }
+            if (now.dbActive() != null) {
+                dbActive = (dbActive == null ? 0 : dbActive) + now.dbActive();
+            }
+            if (now.dbAwaiting() != null) {
+                dbAwaiting = (dbAwaiting == null ? 0 : dbAwaiting) + now.dbAwaiting();
+            }
+            // 前回からの増分で、接続1回あたりの取得時間を出す。再起動で累計が減ったときは使わない
+            if (before != null && now.dbAcquired() != null && before.dbAcquired() != null && now.dbWaitMs() != null
+                    && before.dbWaitMs() != null && now.dbAcquired() > before.dbAcquired()
+                    && now.dbWaitMs() >= before.dbWaitMs()) {
+                dbAcquired += now.dbAcquired() - before.dbAcquired();
+                dbWait += now.dbWaitMs() - before.dbWaitMs();
+            }
             double seconds = before == null ? 0 : (now.atNanos() - before.atNanos()) / 1e9;
             if (seconds <= 0) {
                 continue;
@@ -173,7 +190,8 @@ final class PodMonitor {
         return new Monitoring.Sample(second, users, pods.size(), average(cpu), max(cpu), average(memory), max(memory),
                 Stats.round(cpuMilli), Stats.round(memoryMiB), rounded(heapMiB), max(heapPercent), max(gcPercent),
                 max(threads), served ? rounded(rps) : null,
-                requests > 0 ? rounded(1000 * requestSeconds / requests) : null);
+                requests > 0 ? rounded(1000 * requestSeconds / requests) : null, dbActive, dbAwaiting,
+                dbAcquired > 0 ? rounded(dbWait / dbAcquired) : null);
     }
 
     private static Double rounded(Double value) {

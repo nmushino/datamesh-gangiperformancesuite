@@ -44,8 +44,11 @@ public class RunService {
         if (!c.consent()) {
             throw new IllegalArgumentException("画面の一番下の「対象は自分が管理している、または許可を得た環境です」にチェックを入れてから、開始してください");
         }
-        if (c.maxUsers() > maxUsers) {
-            throw new IllegalArgumentException("最大ユーザー数の上限は " + maxUsers + " 人です");
+        // 設定画面で変えた値があれば、起動時の設定より優先する
+        int limit = store.list("features", Model.Features.class).stream().map(Model.Features::maxUsers)
+                .filter(v -> v != null).findFirst().orElse(maxUsers);
+        if (c.maxUsers() > limit) {
+            throw new IllegalArgumentException("最大ユーザー数の上限は " + limit + " 人です（設定画面の「テストの上限」で変えられます）");
         }
         if (c.maxSeconds() < 0 || c.maxSeconds() > 86_400) {
             throw new IllegalArgumentException("完了時間は24時間以内で指定してください");
@@ -58,8 +61,11 @@ public class RunService {
         if (c.stepSeconds() < 1 || c.stepSeconds() > (endurance ? 86_400 : 3600)) {
             throw new IllegalArgumentException("同じ人数で流す時間は1〜3600秒です（開始と最大が同じ通常テストは86400秒まで）");
         }
-        if (!c.mode().equals("normal") && !c.mode().equals("limit")) {
-            throw new IllegalArgumentException("mode は normal / limit です");
+        if (!c.mode().equals("normal") && !c.mode().equals("limit") && !c.mode().equals("spike")) {
+            throw new IllegalArgumentException("mode は normal / limit / spike です");
+        }
+        if (c.mode().equals("spike") && (c.maxUsers() <= c.startUsers() || c.soakSeconds() < 1)) {
+            throw new IllegalArgumentException("スパイクテストは、急増の人数をふだんより多くし、急増を保つ時間を1秒以上にしてください");
         }
         if (c.precision() < 1 || c.repeats() < 1 || c.repeats() > 5 || c.cooldownSeconds() < 0
                 || c.cooldownSeconds() > 600 || c.soakSeconds() < 0 || c.soakSeconds() > 3600) {

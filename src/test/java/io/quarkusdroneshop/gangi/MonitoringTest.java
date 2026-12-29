@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 
 class MonitoringTest {
     static Monitoring.Result result(String role, Double cpu, Double memory) {
-        var sample = new Monitoring.Sample(0, 1, 1, cpu, cpu, memory, memory, 0, 0, null, null, null, null, null, null);
+        var sample = new Monitoring.Sample(0, 1, 1, cpu, cpu, memory, memory, 0, 0, null, null, null, null, null, null, null, null,
+                null);
         return new Monitoring.Result("1", "web", role, cpu, memory, 0, 1, null, List.of(sample));
     }
 
@@ -57,6 +58,29 @@ class MonitoringTest {
             }
         }
         assertEquals(50, gc, 0.001);
+    }
+
+    @Test
+    void readsTheConnectionPool() {
+        var history = new java.util.HashMap<String, java.util.Deque<QuarkusMetrics.Reading>>();
+        PodMonitor.sample(0, 1, java.util.List.of(pod(QuarkusMetrics.parse(pool(2, 0, 10, 100), 0))), history);
+        var sample = PodMonitor.sample(2, 1,
+                java.util.List.of(pod(QuarkusMetrics.parse(pool(5, 7, 20, 2100), 2_000_000_000L))), history);
+        assertEquals(5, sample.dbActive());
+        assertEquals(7, sample.dbAwaiting());
+        assertEquals(200, sample.dbWaitMs());
+        var result = new Monitoring.Result("1", "web", "app", 10.0, 10.0, 0, 1, null, java.util.List.of(sample));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                Monitoring.cause(true, java.util.List.of(result)).contains("DB 接続が足りない可能性"));
+    }
+
+    private static String pool(int active, int awaiting, int acquired, int waitMs) {
+        return metrics(0, 0, 0) + """
+                agroal_active_count{datasource="default"} %d
+                agroal_awaiting_count{datasource="default"} %d
+                agroal_acquire_count_total{datasource="default"} %d
+                agroal_blocking_time_total_milliseconds{datasource="default"} %d
+                """.formatted(active, awaiting, acquired, waitMs);
     }
 
     private static Monitoring.Pod pod(QuarkusMetrics.Reading jvm) {

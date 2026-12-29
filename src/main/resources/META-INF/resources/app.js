@@ -880,6 +880,10 @@ async function settings() {
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
       <div><label for="aiAuth">認証ヘッダー（不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
+  <section><h2>テストの上限</h2>
+    <p class="muted">テスト実行で指定できる最大ユーザー数を決めます。上げても、負荷生成の Pod 1つでその人数を出せるとは限りません。レポートの「負荷をかける側の最大CPU」が80%を超えないことを確かめてください。</p>
+    <div class="grid"><div><label for="maxUsers">最大ユーザー数の上限（人）</label><input id="maxUsers" type="number" min="1" max="100000" value="${window.gangiFeatures.maxUsers}"></div></div>
+    <div class="actions"><button type="button" class="primary" id="limitSave">保存</button><span id="limitSaved" class="muted" role="status"></span></div></section>
   <section><h2>レポートの色分け</h2>
     <p class="muted">目標を超えた値の色と、表示に時間がかかった画面の目印を決めます。合否は変わりません。保存済みのレポートにも適用します。</p>
     <div class="grid"><div><label for="missPct">赤にする超過の割合（%以上。未満はオレンジ）</label><input id="missPct" type="number" min="1" max="1000" value="${window.gangiFeatures.missPercent}"></div>
@@ -910,6 +914,10 @@ async function settings() {
   $('colorSave').onclick = guard(async () => {
     await saveFeatures({missPercent: Number($('missPct').value), renderGapMillis: Number($('gapMs').value)});
     $('colorSaved').textContent = '保存しました。';
+  });
+  $('limitSave').onclick = guard(async () => {
+    await saveFeatures({maxUsers: Number($('maxUsers').value)});
+    $('limitSaved').textContent = '保存しました。';
   });
   $('meshOn').onchange = guard(async () => {
     await saveFeatures({dataMesh: $('meshOn').checked});
@@ -982,7 +990,9 @@ const TEST_KINDS = {
   stress: {label: '限界テスト', mode: 'limit', thinking: false, values: t => ({start: 10, max: Math.max(200, t * 4), lo: 20, hi: 40, sec: 30}),
     note: '目標を超えるまで人数を増やして、限界を絞り込みます。壊れ方を続けて見る場合は「通常テスト」にして、自動停止を外します。'},
   endurance: {label: '耐久テスト', mode: 'normal', thinking: true, values: t => ({start: t, max: t, lo: 1, hi: 1, sec: 3600}),
-    note: '目標人数のまま流し続けます（同じ人数で流す時間は最大86400秒＝24時間）。メモリの増え続けは、監視するPodを登録した場合に知らせます。途中で Gangi Performance Suite を再起動すると中断します。'}
+    note: '目標人数のまま流し続けます（同じ人数で流す時間は最大86400秒＝24時間）。メモリの増え続けは、監視するPodを登録した場合に知らせます。途中で Gangi Performance Suite を再起動すると中断します。'},
+  spike: {label: 'スパイクテスト', mode: 'spike', thinking: true, values: t => ({start: Math.max(1, Math.round(t / 5)), max: Math.max(2, t), sec: 60, spikeSec: 60}),
+    note: '目標人数の2割で流してから、一気に目標人数へ増やし、また戻します。急な混雑に耐えられるか、戻した後に回復するかを確かめます。'}
 };
 
 /* 今から始めた場合の、時刻ごとの人数。限界探索の後半は人数が決まらないので帯で示す */
@@ -1038,10 +1048,12 @@ async function test(id) {
     `<button type="button" data-kind="${k}">${v.label}</button>`).join('')}</div>
     <p class="muted" id="kindNote">選ぶと、下の設定が入ります。あとから変更できます。</p><div class="grid">
     <label class="check"><input type="radio" name="mode" value="normal" checked>通常テスト（最大人数まで上げて終了します）</label>
-    <label class="check"><input type="radio" name="mode" value="limit">限界を探す（目標を超えるまで上げ、間を絞り込みます）</label></div></section>
+    <label class="check"><input type="radio" name="mode" value="limit">限界を探す（目標を超えるまで上げ、間を絞り込みます）</label>
+    <label class="check"><input type="radio" name="mode" value="spike">スパイク（一気に増やして戻し、耐えられるか・回復するかを確かめます）</label></div></section>
   <div class="cols">
     <section><h2>負荷のかけ方</h2><div class="grid">${num('開始ユーザー数', 'start', 10)}${num('最大ユーザー数', 'max', 100)}
-      ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}</div>
+      ${num('1回に増やす人数（最小）', 'lo', 10)}${num('1回に増やす人数（最大）', 'hi', 30)}${num('同じ人数で流す時間（秒）', 'sec', 30)}<div id="spikeBox" hidden>${num('急増を保つ時間（秒）', 'spikeSec', 60)}</div></div>
+      <p class="muted" id="spikeNote" hidden>開始ユーザー数（ふだん）で流し、最大ユーザー数（急増）へ一度に増やしてから、ふだんに戻します。「同じ人数で流す時間」は、急増の前と後の長さです。3つの区間がすべて目標内なら合格です。</p>
       <h2 style="margin-top:18px">シンキング時間</h2>
       <label class="check"><input type="checkbox" id="think">シンキング時間を入れる</label>
       <h2 style="margin-top:18px">画面の表示時間</h2>
@@ -1234,7 +1246,7 @@ async function test(id) {
     checkOnly('.disk', c.diskIds);
     checkOnly('.product', c.productIds);
     checkOnly('.watch', c.watchIds);
-    view.querySelector(`[name=mode][value=${c.mode === 'limit' ? 'limit' : 'normal'}]`).checked = true;
+    view.querySelector(`[name=mode][value=${['limit', 'spike'].includes(c.mode) ? c.mode : 'normal'}]`).checked = true;
     $('narrow').hidden = mode() !== 'limit';
     const values = {start: c.startUsers, max: c.maxUsers, lo: c.minIncrement, hi: c.maxIncrement, sec: c.stepSeconds,
       prec: c.precision, rep: c.repeats, cool: c.cooldownSeconds, soak: c.soakSeconds, baseSec: c.baselineSeconds,
@@ -1245,6 +1257,8 @@ async function test(id) {
     $('think').checked = !!c.thinking;
     $('render').checked = !!c.render;
     syncRender();
+    if (c.mode === 'spike') $('spikeSec').value = c.soakSeconds;
+    syncSpike();
     $('auto').checked = !!c.autoStop;
     seed = c.seed;
     $('againNote').hidden = false;
@@ -1257,6 +1271,13 @@ async function test(id) {
     if (limit) $('render').checked = false;
     $('render').disabled = limit;
   };
+  // スパイクでは、増やす人数と完了時間の指定は使わない
+  const syncSpike = () => {
+    const spike = mode() === 'spike';
+    $('spikeBox').hidden = $('spikeNote').hidden = !spike;
+    ['lo', 'hi'].forEach(k => $(k).closest('div').hidden = spike);
+    ['mins', 'until'].forEach(k => { $(k).disabled = spike; if (spike) $(k).value = ''; });
+  };
   // 指定がなければ 0。終了時刻は、過ぎていれば翌日とみなす
   const limitSeconds = () => {
     if ($('until').value) {
@@ -1266,6 +1287,20 @@ async function test(id) {
       return Math.round((end - new Date()) / 1000);
     }
     return Math.round(n('mins') * 60);
+  };
+  const spikePreview = () => {
+    const base = n('start'), peak = n('max'), calm = n('sec'), burst = n('spikeSec');
+    $('sec').readOnly = false;
+    $('narrowBox').hidden = true;
+    const ready = base >= 1 && peak > base && calm >= 1 && burst >= 1;
+    // 図は、2つの時間の公約数を1目盛りにする
+    const gcd = (a, b) => b ? gcd(b, a % b) : a;
+    const unit = ready ? gcd(calm, burst) : 1;
+    const levels = ready ? [[base, calm], [peak, burst], [base, calm]].flatMap(([users, sec]) => Array(Math.round(sec / unit)).fill(users)) : [];
+    $('preview').innerHTML = ready ? `<div>所要時間 ${clock(calm * 2 + burst)}</div>${planChart(levels, unit, 0)}
+      <div class="muted">人数の変化：${base} → ${peak} → ${base}</div>` : '<div class="ng">急増の人数（最大ユーザー数）は、開始ユーザー数より多くしてください</div>';
+    $('planNote').textContent = `${base}人で${calm}秒流し、${peak}人へ一度に増やして${burst}秒、そのあと${base}人に戻して${calm}秒流します。`
+      + `応答時間 p${n('pct')} が${n('goal')}秒以下、エラー率が${n('err')}%未満を、3つの区間すべてで満たせば合格です。`;
   };
   // 負荷レベルの数から、完了時間に収まる長さを決める
   const fit = steps => {
@@ -1280,6 +1315,10 @@ async function test(id) {
   };
   const preview = async () => {
     try {
+      if (mode() === 'spike') {
+        spikePreview();
+        return;
+      }
       const levels = await api(`/plan?start=${n('start')}&max=${n('max')}&min=${n('lo')}&inc=${n('hi')}&seed=${seed}`);
       const warning = fit(levels.length);
       // いまの値で何が起きるかを、1文で示す
@@ -1311,18 +1350,23 @@ async function test(id) {
     Object.entries(kind.values(n('tgt') || 50)).forEach(([k, v]) => $(k).value = v);
     $('think').checked = kind.thinking;
     syncRender();
+    syncSpike();
+    // 急増の途中で止まると回復を確かめられないので、自動停止を外す
+    $('auto').checked = kind.mode !== 'spike';
     $('kindNote').textContent = kind.note;
     view.querySelectorAll('[data-kind]').forEach(o => o.classList.toggle('primary', o === b));
     $('narrow').hidden = mode() !== 'limit';
     preview();
   });
-  ['start', 'max', 'lo', 'hi', 'sec', 'prec', 'rep', 'cool', 'soak', 'goal', 'err'].forEach(k => $(k).oninput = preview);
+  ['start', 'max', 'lo', 'hi', 'sec', 'spikeSec', 'prec', 'rep', 'cool', 'soak', 'goal', 'err'].forEach(k => $(k).oninput = preview);
   ['pct', 'think', 'auto'].forEach(k => $(k).addEventListener('change', preview));
   $('mins').oninput = () => { $('until').value = ''; preview(); };
   $('until').oninput = () => { $('mins').value = ''; preview(); };
   view.querySelectorAll('[name=mode]').forEach(r => r.onchange = () => {
     $('think').checked = mode() !== 'limit';
     syncRender();
+    syncSpike();
+    $('auto').checked = mode() !== 'spike';
     $('narrow').hidden = mode() !== 'limit';
     preview();
   });
@@ -1341,10 +1385,10 @@ async function test(id) {
     const lag = $('lagUrl').value.trim() ? {url: $('lagUrl').value.trim(), group: $('lagGroup').value,
       maxLag: $('lagMax').value === '' ? null : n('lagMax'), headers: $('lagAuth').value.trim() ? {Authorization: $('lagAuth').value.trim()} : {}} : null;
     await api('/run', {method: 'POST', body: {productIds: [...view.querySelectorAll('.product:checked')].map(c => c.value), settleSeconds: $('settle') ? n('settle') : null, orderIdVar: $('orderVar')?.value, diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lag, scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
-      minIncrement: n('lo'), maxIncrement: n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, render: $('render').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
-      maxErrorPercent: n('err'), targetUsers: n('tgt'), autoStop: $('auto').checked, consent: $('consent').checked,
+      minIncrement: mode() === 'spike' ? Math.max(1, n('max') - n('start')) : n('lo'), maxIncrement: mode() === 'spike' ? Math.max(1, n('max') - n('start')) : n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, render: $('render').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
+      maxErrorPercent: n('err'), targetUsers: mode() === 'spike' ? n('max') : n('tgt'), autoStop: $('auto').checked, consent: $('consent').checked,
       targetIds: [...view.querySelectorAll('.target:checked')].map(c => c.value),
-      mode: mode(), precision: n('prec'), repeats: n('rep'), cooldownSeconds: n('cool'), soakSeconds: n('soak')}});
+      mode: mode(), precision: n('prec'), repeats: n('rep'), cooldownSeconds: n('cool'), soakSeconds: mode() === 'spike' ? n('spikeSec') : n('soak')}});
     location.hash = 'running';
   });
   if (again) restore(again);
@@ -1374,7 +1418,7 @@ async function running() {
     const last = status.series.at(-1) || {p95Ms: 0, rps: 0, errorPercent: 0};
     const limit = status.mode === 'limit';
     $('manual').hidden = limit;
-    $('title').textContent = status.running ? (limit ? (status.phase === '粗く探す' ? '実行中' : `実行中：${status.phase || '準備中'}`) : `実行中（負荷レベル ${status.stage}）`) : status.finished ? '終了しました' : '停止処理中';
+    $('title').textContent = status.running ? (status.mode === 'spike' ? `実行中：${status.phase || '準備中'}` : limit ? (status.phase === '粗く探す' ? '実行中' : `実行中：${status.phase || '準備中'}`) : `実行中（負荷レベル ${status.stage}）`) : status.finished ? '終了しました' : '停止処理中';
     $('sub').textContent = `${status.scenarioName}　経過 ${clock(status.elapsedSeconds)}` + (limit && status.running && status.note ? `　${status.note}` : !limit && status.running && status.note ? `　${status.note}` : '') + (status.stopReason ? `　${status.stopReason}` : '');
     if (status.running && status.remainingSeconds != null) {
       const at = new Date(Date.now() + status.remainingSeconds * 1000).toLocaleTimeString('ja-JP', {hour: '2-digit', minute: '2-digit'});

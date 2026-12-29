@@ -72,8 +72,22 @@ function pairChart(m, {title, note, series}) {
     ${text(48, 218, 'start', '0:00')}${text(266, 218, 'middle', clock(Math.round(end / 2)))}${text(484, 218, 'end', clock(end))}<line class="usageCursor" y1="20" y2="192" stroke="#8593a0" hidden=""/></svg></div>
     <p class="muted usageNote">${note}</p></section>`;
 }
+/* 人数を戻してから、応答時間が目標内の点が3つ続くまでの秒数。戻らなければ null */
+function recovery(r) {
+  const key = `p${percentileOf(r.config)}Ms`, peak = r.series.map(p => p.users).lastIndexOf(r.config.maxUsers);
+  const after = r.series.slice(peak + 1);
+  if (peak < 0 || !after.length) return null;
+  const at = after.findIndex((p, i) => after.slice(i, i + 3).every(q => q[key] <= r.config.goalP95Seconds * 1000));
+  return at < 0 ? null : after[at].second - r.series[peak].second;
+}
+
 function comfortCard(r, card) {
   const l = r.limit;
+  if (r.config.mode === 'spike') {
+    const after = recovery(r);
+    return card('急増に耐えられる人数', r.comfortableUsers >= r.config.maxUsers ? r.config.maxUsers + '人' : '耐えられない', `${r.config.startUsers}人から${r.config.maxUsers}人へ一度に増やした結果`)
+      + card('元に戻るまで', after == null ? '戻らない' : after + '秒', '人数を戻してから、応答時間が目標内に落ち着くまで');
+  }
   if (!l) return card('快適に使える上限', r.comfortableUsers + '人', '試した負荷レベルのうち目標内の最大人数');
   if (!l.rounds.length) return card('快適に使える上限', '未測定', '測り終える前に停止しました');
   const soak = l.soakPassed == null ? '' : l.soakPassed ? '　持続確認は目標内' : '　<span class="ng">持続確認は超過</span>';
@@ -562,7 +576,7 @@ function reportHtml(r, actions = '', base = null) {
         ${card('処理能力の上限', r.peakRps + '件/秒', r.peakRpsUsers + '人のときが最大')}
         ${card(byDisplay ? '表示時間が目標を超える人数' : '応答時間が目標を超える人数', slow < Infinity ? slow + '人' : '到達せず', `${byDisplay ? '表示時間の ' : ''}p${pn} が ${c.goalP95Seconds}秒を超えた最小の人数`)}
         ${card('エラーが出始める人数', r.breakUsers ? r.breakUsers + '人' : '到達せず', `エラー率が ${c.maxErrorPercent}% 以上になった人数`)}</div>
-        <p class="muted">${r.limit ? 'このシナリオ、データ量、Pod構成での値です。' : '段階増加で試した人数から求めた評価値です。'}負荷をかける側の最大CPUは ${r.generatorCpuPercent}% です。
+        <p class="muted">${r.limit ? 'このシナリオ、データ量、Pod構成での値です。' : c.mode === 'spike' ? '急増の前、最中、後の3つの区間で判定した値です。' : '段階増加で試した人数から求めた評価値です。'}負荷をかける側の最大CPUは ${r.generatorCpuPercent}% です。
         ${r.generatorCpuPercent > 80 || r.monitors.some(m => m.role === 'load' && (m.cpuMax >= 80 || m.memoryMax >= 90)) ? '<span class="ng">負荷をかける側に余裕がないため、結果は参考値です。</span>' : ''}</p></section>
       ${networkCheck(r)}
       ${lagResults(r)}
@@ -576,7 +590,7 @@ function reportHtml(r, actions = '', base = null) {
       ${productResults(r)}
       <section><h2>実行の条件</h2>${table(['項目', '内容'], [
         ['開始', esc(new Date(r.startedAt).toLocaleString('ja-JP'))], ['所要時間', total], ['終了理由', esc(r.stopReason)],
-        ['増やし方', c.mode === 'limit' ? `限界探索（${c.startUsers}〜${c.maxUsers}人）` : `${c.startUsers}人から${c.maxUsers}人まで、${c.minIncrement}〜${c.maxIncrement}人ずつ ${c.stepSeconds}秒ごと`],
+        ['増やし方', c.mode === 'spike' ? `スパイク（${c.startUsers}人で${c.stepSeconds}秒 → ${c.maxUsers}人で${c.soakSeconds}秒 → ${c.startUsers}人で${c.stepSeconds}秒）` : c.mode === 'limit' ? `限界探索（${c.startUsers}〜${c.maxUsers}人）` : `${c.startUsers}人から${c.maxUsers}人まで、${c.minIncrement}〜${c.maxIncrement}人ずつ ${c.stepSeconds}秒ごと`],
         ...(c.maxSeconds ? [['完了時間の指定', clock(c.maxSeconds) + ' 以内']] : []),
         ['シンキング時間', c.thinking === false ? '入れない' : '入れる'],
         ['合格の基準', `${byDisplay ? '画面を開くステップは表示時間、それ以外は応答時間の ' : ''}p${pn} が ${r.steps.some(s => s.goalSeconds) ? 'ステップごとの目標（「リクエスト別」に表示）' : c.goalP95Seconds + '秒'}以下、エラー率が ${c.maxErrorPercent}% 未満`]])}</section>`)}
@@ -586,8 +600,8 @@ function reportHtml(r, actions = '', base = null) {
           : table(['ステップ', 'リクエスト', '平均', 'p95', 'エラー率'], r.steps.map(s => [esc(s.name), s.requests, sec(s.avgMs), sec(s.p95Ms), s.errorPercent + '%']))}
         <p class="muted">準備の時間も含む全体の値です。${byDisplay ? `画面を開くリクエストは表示の p${pn}、それ以外はレスポンスの p${pn} で判定し、緑は目標内、オレンジは超過が${window.gangiFeatures.missPercent}%未満、赤は${window.gangiFeatures.missPercent}%以上の超過です。` : `p${pn} の緑は目標内、オレンジは超過が${window.gangiFeatures.missPercent}%未満、赤は${window.gangiFeatures.missPercent}%以上の超過です。`}${r.render ? '「表示」はブラウザで画面の表示が完了するまでの時間で、画面を開かないリクエストは「—」です。' : ''}</p></section>
         ${renderResults(r)}`)}
-    ${pane('stages', `<section><h2>負荷レベルごとの結果</h2>${table([...(r.limit ? ['区分'] : []), 'ユーザー', '秒', 'リクエスト', '件/秒', '平均', `p${pn}`, ...(r.render ? [`表示 p${pn}`] : []), 'エラー率', '判定'], r.stages.map(s => [
-        ...(r.limit ? [esc(s.phase)] : []), s.users + '人', Math.round(s.seconds), num(s.requests), s.rps, sec(s.avgMs) + '秒', s.displayJudged ? sec(s[pk]) + '秒' : `<span class="${grade(s[pk], c.goalP95Seconds)}">${sec(s[pk])}秒</span>`,
+    ${pane('stages', `<section><h2>負荷レベルごとの結果</h2>${table([...(r.limit || c.mode === 'spike' ? ['区分'] : []), 'ユーザー', '秒', 'リクエスト', '件/秒', '平均', `p${pn}`, ...(r.render ? [`表示 p${pn}`] : []), 'エラー率', '判定'], r.stages.map(s => [
+        ...(r.limit || c.mode === 'spike' ? [esc(s.phase)] : []), s.users + '人', Math.round(s.seconds), num(s.requests), s.rps, sec(s.avgMs) + '秒', s.displayJudged ? sec(s[pk]) + '秒' : `<span class="${grade(s[pk], c.goalP95Seconds)}">${sec(s[pk])}秒</span>`,
         ...(r.render ? [s.displayMs == null ? '<span class="muted">未測定</span>' : s.displayJudged ? `<span class="${grade(s.displayMs, c.goalP95Seconds)}">${sec(s.displayMs)}秒</span>` : sec(s.displayMs) + '秒 ' + reference] : []),
         s.errorPercent + '%', s.ok ? '<span class="good">目標内</span>' : `<span class="bad">▲ 超過</span>${s.over ? `<div class="muted">${esc(s.over)}</div>` : ''}`]))}</section>`)}
     ${r.monitors.length ? pane('pods', `<section><h2>限界の原因</h2><p>${esc(r.cause)}</p>
@@ -682,10 +696,23 @@ function jvmResults(monitors) {
   if (!list.length) return '';
   const peak = (m, key) => m.samples.reduce((top, s) => s[key] == null ? top : Math.max(top ?? 0, s[key]), null);
   const show = (v, unit) => v == null ? '—' : num(v) + unit;
-  return `<section style="margin-top:24px"><h2>Quarkus の指標（最大）</h2>${table(['対象', 'ヒープ使用量', 'ヒープ使用率', 'GC停止の割合', 'スレッド', 'サーバーの件/秒', 'サーバーの平均応答'], list.map(m => [
+  // DB の列は、接続プールの指標を出している対象があるときだけ出す
+  const pooled = list.filter(m => m.samples.some(s => s.dbActive != null));
+  const db = m => pooled.length ? [show(peak(m, 'dbActive'), ''), show(peak(m, 'dbAwaiting'), ''), show(peak(m, 'dbWaitMs'), ' ms')] : [];
+  return `<section style="margin-top:24px"><h2>Quarkus の指標（最大）</h2>${table(['対象', 'ヒープ使用量', 'ヒープ使用率', 'GC停止の割合', 'スレッド', 'サーバーの件/秒', 'サーバーの平均応答', ...(pooled.length ? ['DB接続（使用中）', 'DB接続の待ち', 'DB接続の取得時間'] : [])], list.map(m => [
     esc(m.name), show(peak(m, 'heapMiB'), ' MiB'), show(peak(m, 'heapPercent'), '%'), show(peak(m, 'gcPercent'), '%'), show(peak(m, 'threads'), ''),
-    show(peak(m, 'serverRps'), ''), show(peak(m, 'serverMs'), ' ms')]))}
-    <p class="muted">テスト中の一番大きい値です。Pod が複数あるとき、ヒープ使用量と件/秒は全 Pod の合計、平均応答は全 Pod の平均、ほかは一番高い Pod の値です。平均応答は対象のサーバーが測った時間で、通信の時間を含みません。</p></section>`;
+    show(peak(m, 'serverRps'), ''), show(peak(m, 'serverMs'), ' ms'), ...db(m)]))}
+    <p class="muted">テスト中の一番大きい値です。Pod が複数あるとき、ヒープ使用量と件/秒は全 Pod の合計、平均応答は全 Pod の平均、ほかは一番高い Pod の値です。平均応答は対象のサーバーが測った時間で、通信の時間を含みません。${pooled.length ? 'DB 接続の使用中と待ちは全 Pod の合計、取得時間は接続1回あたりの平均です。' : ''}</p></section>${pooled.map(poolCharts).join('')}`;
+}
+/* DB の接続プールの推移。接続数と、接続を取り出すのにかかった時間を分けて描く */
+function poolCharts(m) {
+  const p = sample(m.samples);
+  const chart = (title, unit, lines) => timeChart(title, p, {unit, lines,
+    tips: p.map(q => [clock(q.second), [...lines.map(l => [l.label, q[l.key] == null ? '値なし' : num(q[l.key]) + unit, l.color]),
+      ['ユーザー数', q.users + '人', USERS_COLOR]]])});
+  return `<h3 class="usageName">${esc(m.name)}</h3><div class="cols timeCharts">
+    ${chart('DB の接続数とユーザー数（件）', '件', [{key: 'dbActive', label: '使用中', color: '#257de0', fill: true}, {key: 'dbAwaiting', label: '待ち', color: '#d03b3b'}])}
+    ${chart('DB 接続の取得時間とユーザー数（ms）', 'ms', [{key: 'dbWaitMs', label: '取得時間', color: '#f47230', fill: true}])}</div>`;
 }
 
 function monitorTable(r) {

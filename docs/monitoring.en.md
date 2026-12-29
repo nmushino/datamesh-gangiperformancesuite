@@ -47,6 +47,26 @@ API, so you can try it as follows.
 2. On "Pod monitoring", register cluster `demo`, project `demo`, Deployment `quarkus-demo`, metrics port `8091`.
 3. Run a scenario with target URL `http://localhost:8091` and path `/work`.
 
+## Database connection pool
+
+If a Pod whose metrics are read exposes the connection pool (Agroal) metrics, the "Assessment" tab shows the values below.
+The target application needs these lines in `application.properties`:
+
+```properties
+quarkus.datasource.metrics.enabled=true
+quarkus.datasource.jdbc.enable-metrics=true
+```
+
+| Item | Meaning |
+|---|---|
+| DB connections in use | Connections currently handed out (total over all Pods) |
+| Waiting for a DB connection | Requests waiting for a free connection (total over all Pods) |
+| DB connection acquire time | Average time to get a connection once |
+
+- When the average acquire time reaches 50 ms, the likely cause says the application may be short of DB connections.
+- The pool maximum is not in the metrics, so no usage percentage is shown.
+- Server-side connection counts (such as PostgreSQL's `pg_stat_activity`) are not read.
+
 ## Disk monitoring
 
 On "Pod monitoring", register the Prometheus URL, project and part of the PVC name, and select it on the test screen.

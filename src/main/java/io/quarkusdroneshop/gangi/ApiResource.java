@@ -661,10 +661,17 @@ public class ApiResource {
         RunService.requireSecretName(d.authorization());
     }
 
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "gangi.max-users")
+    int defaultMaxUsers;
+
     @GET
     @Path("/features")
     public Model.Features features() {
-        return store.list("features", Model.Features.class).stream().findFirst().orElse(new Model.Features(true, null, null));
+        var saved = store.list("features", Model.Features.class).stream().findFirst()
+                .orElse(new Model.Features(true, null, null, null));
+        // 画面には、今効いている上限を返す
+        return new Model.Features(saved.dataMesh(), saved.missPercent(), saved.renderGapMillis(),
+                saved.maxUsers() == null ? defaultMaxUsers : saved.maxUsers());
     }
 
     @PUT
@@ -673,6 +680,9 @@ public class ApiResource {
         if (features.missPercent() < 1 || features.missPercent() > 1000 || features.renderGapMillis() < 1
                 || features.renderGapMillis() > 60_000) {
             throw new IllegalArgumentException("超過の割合は1〜1000%、表示までの時間は1〜60000ms で指定してください");
+        }
+        if (features.maxUsers() != null && (features.maxUsers() < 1 || features.maxUsers() > 100_000)) {
+            throw new IllegalArgumentException("最大ユーザー数の上限は1〜100000人で指定してください");
         }
         store.put("features", "default", features);
     }

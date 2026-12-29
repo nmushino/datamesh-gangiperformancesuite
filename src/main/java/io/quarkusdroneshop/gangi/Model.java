@@ -75,8 +75,9 @@ public final class Model {
     /**
      * missPercent はレポートの色分けで、目標の超過がこの割合（%）未満ならオレンジ、以上なら赤。
      * renderGapMillis は、応答の受信から表示の完了までがこの時間以上なら赤文字にする。どちらも合否には使わない。
+     * maxUsers は、テストで指定できる最大ユーザー数の上限。null なら起動時の設定（gangi.max-users）。
      */
-    public record Features(Boolean dataMesh, Integer missPercent, Integer renderGapMillis) {
+    public record Features(Boolean dataMesh, Integer missPercent, Integer renderGapMillis, Integer maxUsers) {
         public Features {
             dataMesh = dataMesh == null || dataMesh;
             missPercent = missPercent == null ? 50 : missPercent;

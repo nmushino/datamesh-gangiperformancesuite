@@ -9,6 +9,17 @@ public final class Analysis {
     private Analysis() {
     }
 
+    /** スパイクテストの区間の名前。 */
+    static final String BEFORE = "ふだん";
+    static final String SPIKE = "急増";
+    static final String AFTER = "戻した後";
+
+    /** 区間を実行して、目標内だった。途中で止めた場合は、無い区間がある。 */
+    private static boolean held(List<Model.Stage> stages, String phase) {
+        return stages.stream().anyMatch(s -> phase.equals(s.phase()))
+                && stages.stream().filter(s -> phase.equals(s.phase())).allMatch(Model.Stage::ok);
+    }
+
     static boolean ok(double responseMs, double errorPercent, Model.RunConfig c) {
         return responseMs <= c.goalP95Seconds() * 1000
                 && (errorPercent == 0 || errorPercent < c.maxErrorPercent());
@@ -44,8 +55,14 @@ public final class Analysis {
             // 限界探索では同じ付近を何度も測るので、探索の結果をそのまま使う
             comfortable = limit.limit();
         }
+        boolean spike = config.mode().equals("spike");
+        if (spike) {
+            // 急増に耐えて、戻した後も目標内なら、急増の人数まで使える
+            boolean calm = held(stages, BEFORE) && held(stages, AFTER);
+            comfortable = calm && held(stages, SPIKE) ? config.maxUsers() : calm ? config.startUsers() : 0;
+        }
         // データ到達の SLO を満たさないプロダクトがあれば、不合格
-        boolean passed = comfortable >= config.targetUsers() && comfortable > 0
+        boolean passed = comfortable >= (spike ? config.maxUsers() : config.targetUsers()) && comfortable > 0
                 && products.stream().allMatch(Model.ProductStat::passed)
                 && watches.stream().noneMatch(Model.WatchStat::degraded) && (lag == null || lag.passed()) && disks.stream().allMatch(Model.DiskResult::passed);
         // 不合格の段があるか、人数を増やしても処理件数が伸びなくなった場合を「限界に到達」とする

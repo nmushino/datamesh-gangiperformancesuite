@@ -185,7 +185,7 @@ public class LoadRun {
     void start() {
         connect = new ConnectProbe(parts.stream().map(Part::base).toList(), () -> target);
         // 基準を測る場合は、測り終わってから負荷をかける
-        if (search == null && watchers.isEmpty()) {
+        if (search == null && !spiking() && watchers.isEmpty()) {
             setTarget(levels.get(0));
         }
         monitor.start(() -> target);
@@ -209,7 +209,9 @@ public class LoadRun {
             if (render != null) {
                 render.start(() -> target, () -> running);
             }
-            if (search == null) {
+            if (spiking()) {
+                spike();
+            } else if (search == null) {
                 ramp();
             } else {
                 search.run(levels, config.maxUsers(), config.precision(), config.repeats(), config.stepSeconds(),
@@ -243,10 +245,44 @@ public class LoadRun {
         }
         watchers.forEach(Watcher::beginLoad);
         lastTick = System.nanoTime();
-        if (search == null) {
+        if (search == null && !spiking()) {
             levelStarted = System.nanoTime();
             setTarget(levels.get(0));
         }
+    }
+
+    boolean spiking() {
+        return config.mode().equals("spike");
+    }
+
+    /** スパイクテスト：ふだんの人数で流し、一気に増やして、ふだんの人数に戻す。急増を保つ時間は soakSeconds。 */
+    private void spike() throws InterruptedException {
+        stay(config.startUsers(), Analysis.BEFORE, config.stepSeconds());
+        stay(config.maxUsers(), Analysis.SPIKE, config.soakSeconds());
+        stay(config.startUsers(), Analysis.AFTER, config.stepSeconds());
+        stop("スパイクの流れをすべて実行");
+    }
+
+    private void stay(int count, String phase, int seconds) throws InterruptedException {
+        var segment = new Segment(count, phase, 0, true);
+        open(segment);
+        long left = seconds * 1_000_000_000L;
+        long last = System.nanoTime();
+        while (running && left > 0) {
+            Thread.sleep(100);
+            tickIfDue();
+            long now = System.nanoTime();
+            // 一時停止の間は、残り時間を減らさない
+            if (!hold) {
+                left -= now - last;
+            }
+            last = now;
+        }
+        if (!running) {
+            throw new Stopped();
+        }
+        // 返ってこないリクエストも、この区間の遅い応答として数える
+        addSlowPending(segment);
     }
 
     /** 通常テスト：段を順に上げる。 */
@@ -686,7 +722,12 @@ public class LoadRun {
         Integer remaining = null;
         boolean exact = false;
         if (running && !hold) {
-            if (search == null) {
+            if (spiking()) {
+                int phase = segments.size();
+                int ahead = phase <= 1 ? config.soakSeconds() + config.stepSeconds() : phase == 2 ? config.stepSeconds() : 0;
+                int length = phase == 2 ? config.soakSeconds() : config.stepSeconds();
+                remaining = (int) (ahead + Math.max(0, length - (now - levelStarted) / 1_000_000_000L));
+            } else if (search == null) {
                 long after = levels.stream().filter(l -> l > target).count() * config.stepSeconds();
                 remaining = (int) (after + Math.max(0, config.stepSeconds() - (now - levelStarted) / 1_000_000_000L));
                 exact = true;

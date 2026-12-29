@@ -47,6 +47,26 @@ oc apply -f deploy/external-monitor.yaml
 2. 「監視Pod」で、クラスタ `demo`、プロジェクト `demo`、Deployment `quarkus-demo`、指標のポート `8091` を登録します。
 3. 対象URL `http://localhost:8091`、パス `/work` のシナリオを実行します。
 
+## DB の接続プール
+
+指標を読んでいる Pod が接続プール（Agroal）の指標を出していれば、「評価判定」に次の値が出ます。対象アプリの
+`application.properties` に次の設定が必要です。
+
+```properties
+quarkus.datasource.metrics.enabled=true
+quarkus.datasource.jdbc.enable-metrics=true
+```
+
+| 項目 | 内容 |
+|---|---|
+| DB接続（使用中） | 貸し出し中の接続の数（全 Pod の合計） |
+| DB接続の待ち | 接続が空くのを待っている処理の数（全 Pod の合計） |
+| DB接続の取得時間 | 接続を1回取り出すのにかかった時間の平均 |
+
+- 取得時間が平均 50 ms 以上になると、原因の見立てに「DB 接続が足りない可能性」を出します。
+- 接続の上限は指標に出ないため、使用率は出しません。
+- DB サーバー側の接続数（PostgreSQL の `pg_stat_activity` など）は読みません。
+
 ## ディスクの監視
 
 「監視Pod」の画面で Prometheus の URL、プロジェクト、PVC 名の一部を登録し、テスト実行の画面で選びます。

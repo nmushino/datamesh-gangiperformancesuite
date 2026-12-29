@@ -156,6 +156,24 @@ class GangiTest {
                 .body("monitors[0].memoryMax", org.hamcrest.Matchers.is(25.0f))
                 .body("monitors[0].restarts", org.hamcrest.Matchers.is(1))
                 .body("cause", containsString("web のCPU不足が有力"));
+        // 最大ユーザー数の上限は、設定で変えられる
+        api().body(Map.of("maxUsers", 5)).put("/api/features").then().statusCode(204);
+        api().body(config).post("/api/run").then().statusCode(400).body(containsString("上限は 5 人"));
+        api().body(Map.of("maxUsers", 200000)).put("/api/features").then().statusCode(400);
+        api().body(Map.of("maxUsers", 2000)).put("/api/features").then().statusCode(204);
+        // スパイクテスト：ふだん → 急増 → ふだん の3区間を流し、すべて目標内なら急増の人数まで使える
+        config.put("mode", "spike");
+        config.put("soakSeconds", 0);
+        api().body(config).post("/api/run").then().statusCode(400);
+        config.put("soakSeconds", 2);
+        var spikeId = api().body(config).post("/api/run").then().statusCode(200).extract().jsonPath().getString("id");
+        for (int i = 0; i < 100 && !api().get("/api/run").jsonPath().getBoolean("finished"); i++) {
+            Thread.sleep(200);
+        }
+        api().get("/api/reports/" + spikeId).then().statusCode(200)
+                .body("stages.phase", org.hamcrest.Matchers.contains("ふだん", "急増", "戻した後"))
+                .body("stages.users", org.hamcrest.Matchers.contains(2, 6, 2))
+                .body("passed", org.hamcrest.Matchers.is(true)).body("comfortableUsers", org.hamcrest.Matchers.is(6));
         api().delete("/api/targets/" + targetId).then().statusCode(204);
         var withMetrics = new java.util.HashMap<String, Object>(target);
         withMetrics.put("metricsPort", 8080);

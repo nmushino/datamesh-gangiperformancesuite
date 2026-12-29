@@ -67,7 +67,7 @@ The bell in the header reports when scheduled runs start and finish, and their r
 
 - Load is replayed HTTP. JavaScript execution and rendering time are [measured](docs/testing.en.md#screen-display-time) with one browser user, if you ask for it. Tests that measure it are judged by display time.
 - Load is based on virtual users, so fewer requests are sent when the target slows down. Figures in the degraded range can look better than reality.
-- Metrics other than CPU and memory (such as DB connections), an arrival-rate mode and distributed load generator Pods are not available yet.
+- The DB connection pool is [recorded](docs/monitoring.en.md#database-connection-pool) only for applications that expose the Quarkus (Agroal) metrics. An arrival-rate mode and distributed load generator Pods are not available yet.
 
 ## Documentation
 

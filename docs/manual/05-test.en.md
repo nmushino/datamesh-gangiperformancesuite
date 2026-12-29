@@ -23,6 +23,7 @@ With several, set their shares (100% in total) to mix them.
 | Performance test | Whether the criteria are met at the target user count |
 | Limit test | How many users can be served within the criteria |
 | Endurance test | Whether memory keeps growing over a long run |
+| [Spike test](../testing.en.md#spike-test) | Whether a sudden rush is handled and it recovers afterwards |
 
 Pressing one fills in the settings below. You can change them.
 

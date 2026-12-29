@@ -4,6 +4,22 @@
 
 [← Back to README](../README.en.md)
 
+## Maximum user limit
+
+By default a test can use up to 2000 users. Change it (1 to 100000) under "Test limits" in Settings. The startup default is
+`gangi.max-users` (environment variable `GANGI_MAX_USERS`). Raising the limit does not make one load generator Pod produce more
+load: check that "max load generator CPU" in the report stays under 80%, and give the Pod more CPU and memory if it does not.
+
+## Spike test
+
+Checks that a sudden rush is handled and that the target recovers afterwards. It runs at the normal user count (start users),
+jumps at once to the spike count (maximum users), then returns to the normal count.
+
+- It passes when all three periods (normal, spike, after) meet the response time target and the error rate limit.
+- The report shows whether the spike was handled and how long it took to settle within target after dropping back.
+- So that recovery can be observed, "stop automatically when the error rate exceeds 10%" starts unticked.
+- A duration or end time cannot be given.
+
 ## Test types
 
 Choosing performance, limit or endurance on the test screen fills in the settings. To use different criteria for reads and
