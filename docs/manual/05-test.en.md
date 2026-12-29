@@ -48,6 +48,17 @@ The right side previews how users increase and when the test ends.
 
 ![Pass criteria](images/en/test-goal.png)
 
+Set the response time criterion (p95 or p90) and seconds, the error rate and the target user count. Data product evaluation
+(optional) is chosen below these.
+
+### Consumer lag (optional)
+
+For a target that uses Kafka, the lag can be read every 3 seconds during the test, from a Kafka Exporter `/metrics` or a
+Prometheus query URL. Add up to 5 sources, one per cluster, with "Add a source"; each has its own name, URL, part of the group
+name and limit. The test fails if any source exceeds its limit.
+
+![Consumer lag sources](images/en/test-lag.png)
+
 For how a limit search proceeds, see [Finding the limit](../testing.en.md#finding-the-limit).
 
 ## 5. Start

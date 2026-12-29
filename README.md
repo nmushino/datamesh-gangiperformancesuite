@@ -102,6 +102,21 @@ deploy/podman.sh up
 練習用の[ダミー環境](docs/setup.md#ダミー環境)は、指定したときだけ起動します（`GANGI_DUMMIES=shop deploy/podman.sh up` で、ダミー店が http://localhost:8088 ）。
 OpenShift で動かす手順、ログイン、環境変数は [構築と運用](docs/setup.md) を見てください。
 
+### ダミー環境
+
+手元で試すためのアプリが4つあります。使うものを `GANGI_DUMMIES` で選びます（`shop,kafka` のように複数、`all` は全部）。
+起動した後から足すときは `deploy/dummy.sh up <名前>`、止めるときは `deploy/dummy.sh down <名前>` です。
+ブラウザから開く `shop`・`keycloak`・`kafka` は、`podman.sh up` のときに選んでおいてください。
+
+| 名前 | URL | できること | 試す材料 |
+|---|---|---|---|
+| `shop` | http://localhost:8088 | 練習用のダミー店。注文して注文の状況を見ます。`/admin` で処理時間、同時処理数、失敗の割合を変えられます。データ到達の確認、契約の検査、カタログ反映、AI評価の接続を試すための代わりの API もあります | 「テンプレートから作る」の droneshop の例 |
+| `quarkus` | http://localhost:8091（Pod の中だけ） | 指標（`/q/metrics`）を出す Quarkus アプリ。クラスタ API の代わりも返すので、Pod 監視を [試せます](docs/monitoring.md#quarkus-の指標) | 対象 `/work` |
+| `keycloak` | http://localhost:8180 | ログインを含むシナリオを試す Keycloak（ダミー店も起動します）。利用者は [realm.json](dummy/keycloak/realm.json) にあります | [ログイン画面](examples/keycloak-login.json)・[トークン](examples/keycloak-token.json) |
+| `kafka` | http://localhost:8092 | 注文を Kafka に流すアプリ。コンシューマーラグとデータの到達を試します。`/admin?delayMs=100` で遅れ、`dropPercent=5` で欠落を作れます（[手順](docs/data-mesh.md#kafka-のダミー環境で試す)） | [注文 API](examples/kafka-orders.json)・[画面操作](examples/kafka-orders-screen.json) |
+
+Keycloak はメモリを 1GB まで、Kafka は 2 つのコンテナで 1.5GB まで使います。OpenShift にはダミー環境を作りません。
+
 ## 使う順番
 
 最初の画面（ロゴを押すと戻ります）はダッシュボードです。実行中の状況、最新の結果、快適に使える人数の推移を表示します。
@@ -117,7 +132,7 @@ Keycloak でログインする対象の書き方は、[Keycloak でログイン�
 - 負荷は HTTP の再生です。JavaScript の実行や画面の描画の時間は、指定した場合に1人分をブラウザで動かして[測ります](docs/testing.md#画面の表示時間)。測ったテストは、表示時間で合否を判定します。
 - 仮想ユーザ方式のため、対象が遅くなると送る件数も減ります。応答時間が悪化した領域の数値は、実際より良く出ることがあり、評価しないことをお勧めします。
 - DB の接続プールは、Quarkus（Agroal）の指標を出すアプリだけ[記録します](docs/monitoring.md#db-の接続プール)。負荷生成 Pod の分散は、まだありません。
-- 仮想ユーザー5万人以上は、今の構成（負荷生成の Pod 1つ）では対応していません。確認した環境の推定の限界は約49,000人で、安定して流す目安は4万人までです。条件は[負荷生成の限界の目安](docs/testing.md#負荷生成の限界の目安)を見てください。
+- 仮想ユーザー5万人以上は、今の構成（負荷生成の Pod 1つ）では対応していません。推定の限界は約49,000人で、安定して流す目安は4万人までです。条件は[負荷生成の限界の目安](docs/testing.md#負荷生成の限界の目安)を見てください。
 
 ## ドキュメント
 

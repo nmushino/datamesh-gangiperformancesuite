@@ -20,9 +20,29 @@ Saved tokens are not shown. When one expires, enter it again under the same name
 
 ## AI review connection
 
-Register an OpenAI-compatible API URL (up to `/v1`) and model name to create AI reviews from reports.
+Register the connection used for AI reviews of reports. Choose one of these types.
+
+| Type | URL | Example model |
+|---|---|---|
+| OpenAI-compatible API | up to `/v1` | `qwen4-35b-a3b` |
+| Claude (Anthropic API) | `https://api.anthropic.com` | `claude-opus-5-6` |
+
+When running on Podman, the API key can be typed into the "API key" field. On OpenShift, set the authorization header to
+`${secret.name}`. A saved key is not shown. Running an AI review sends the report contents to that address.
 
 ![AI review connection](images/en/settings-ai.png)
+
+## Test limits
+
+Sets the largest user count the test screen accepts. When raising it, also check the load generator's maximum CPU in the report.
+
+![Test limits](images/en/settings-limit.png)
+
+## Report colours
+
+Sets how far over the target turns red, and the mark for screens that took long to display. Pass or fail does not change.
+
+![Report colours](images/en/settings-colors.png)
 
 ## Data mesh features
 

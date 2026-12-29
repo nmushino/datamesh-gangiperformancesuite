@@ -10,8 +10,10 @@ A scenario is the sequence of operations one virtual user performs. There are fo
 |---|---|
 | Record by operating the screen | The normal way. No scripting |
 | Import a HAR | You have traffic recorded on your own machine |
-| Make from the droneshop example | You want to try right away |
+| Create from a template | You want to try right away (the droneshop example, or an exported file) |
 | Register from an exported file | Moving a scenario from another environment |
+
+The list of registered scenarios is right below "Record by operating the screen".
 
 ![New scenario](images/en/scenarios.png)
 
@@ -50,6 +52,16 @@ Under "Import a recording", give a scenario name and the HAR file, then press "I
 | Exclude images, CSS, JavaScript and fonts | The scenario does not load page assets |
 | Mask passwords and credentials | Values are not kept in the scenario ([how they are detected](../scenarios.en.md#how-passwords-and-credentials-are-detected)) |
 | Carry over CSRF / login tokens and hidden values automatically | Fetched again from earlier responses on each run |
+
+## Create from a template
+
+Choose the droneshop example, or choose a template file and give a JSON saved with "Export". Enter the target URL and
+create the scenario. Running the droneshop example really creates order data.
+
+## Merge two scenarios
+
+With two or more scenarios, "Merge scenarios" appears. It creates a new scenario with the steps of the second after those of
+the first. The two originals are kept.
 
 ## Edit a scenario
 

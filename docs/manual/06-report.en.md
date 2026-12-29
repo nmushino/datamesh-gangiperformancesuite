@@ -39,6 +39,16 @@ the response times, with details below.
 
 ![Screen display time](images/en/report-render.png)
 
+## Data arrival and consumer lag
+
+Tests with a data arrival check show "Data arrival target (SLO)"; tests with consumer lag show it right below. With several
+lag sources, one chart draws a line per source, and the table below gives values and verdicts per source, group and topic.
+The limit line is drawn only when all sources have the same limit.
+
+![Consumer lag](images/en/report-lag.png)
+
+When there are similar past tests, the report also shows how this run compares with them.
+
 ### Tabs
 
 | Tab | Contents |

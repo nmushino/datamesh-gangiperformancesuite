@@ -42,6 +42,11 @@ The report shows arrival time, loss and duplicates. The test fails if the criter
 
 ![Data arrival target](images/en/report-slo.png)
 
+## Consumer lag
+
+Set Kafka lag sources per cluster on the [test screen](05-test.en.md#consumer-lag-optional). Results appear in the
+[report](06-report.en.md#data-arrival-and-consumer-lag).
+
 ## Data product evaluation (Trino)
 
 Save Trino connections on "Pod monitoring" and register data products from a definition file

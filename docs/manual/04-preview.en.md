@@ -27,6 +27,9 @@ Shows pass/fail, status, time, what was sent and the response page for each step
 Input fields in the response page are filled with the values sent next. Target JavaScript does not run, so screens built
 with JavaScript look empty.
 
+When a response holds a value such as an order number, use "Use as arrival check" on the step to set up both the extraction and
+the URL that confirms arrival.
+
 ## Run this row in a browser screen
 
 A browser in a separate window performs the scenario. The place being operated is marked with a red frame and circle.
