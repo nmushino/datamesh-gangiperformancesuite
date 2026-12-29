@@ -92,15 +92,15 @@ public final class Model {
     public record RunConfig(String scenarioId, int startUsers, int maxUsers, int minIncrement, int maxIncrement,
             int stepSeconds, long seed, double goalP95Seconds, double maxErrorPercent, int targetUsers,
             boolean autoStop, boolean consent, List<String> targetIds, String mode, Integer precision, Integer repeats,
-            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar, Boolean scheduled, Boolean render) {
+            Integer cooldownSeconds, Integer soakSeconds, Integer percentile, Integer maxSeconds, List<Mix> mix, Boolean thinking, List<String> watchIds, Integer baselineSeconds, Lag lag, List<String> diskIds, List<String> productIds, Integer settleSeconds, String orderIdVar, Boolean scheduled, Boolean render, List<Lag> lags) {
         /** 定期実行かどうかを付け直した条件。画面からの実行は false にする。 */
         RunConfig startedBySchedule(boolean value) {
-            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, watchIds, baselineSeconds, lag, diskIds, productIds, settleSeconds, orderIdVar, value, render);
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, watchIds, baselineSeconds, lag, diskIds, productIds, settleSeconds, orderIdVar, value, render, lags);
         }
 
         /** データメッシュ向けの確認を外した条件。 */
         RunConfig withoutDataMesh() {
-            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar, scheduled, render);
+            return new RunConfig(scenarioId, startUsers, maxUsers, minIncrement, maxIncrement, stepSeconds, seed, goalP95Seconds, maxErrorPercent, targetUsers, autoStop, consent, targetIds, mode, precision, repeats, cooldownSeconds, soakSeconds, percentile, maxSeconds, mix, thinking, List.of(), baselineSeconds, null, diskIds, List.of(), settleSeconds, orderIdVar, scheduled, render, List.of());
         }
 
         public RunConfig {
@@ -111,7 +111,10 @@ public final class Model {
             diskIds = diskIds == null ? List.of() : diskIds;
             watchIds = watchIds == null ? List.of() : watchIds;
             baselineSeconds = baselineSeconds == null ? 30 : baselineSeconds;
-            lag = lag == null || lag.url() == null || lag.url().isBlank() ? null : lag;
+            // 以前の条件は lag に1つだけ持っていた。読み込んだら lags にそろえる
+            lags = lags != null && !lags.isEmpty() ? lags : lag != null ? List.of(lag) : List.of();
+            lags = lags.stream().filter(l -> l != null && l.url() != null && !l.url().isBlank()).toList();
+            lag = null;
             mode = mode == null ? "normal" : mode;
             // 限界の測定では画面の描画を測らない（保存した条件や定期実行に残っていても）
             render = render != null && render && !"limit".equals(mode);
@@ -186,8 +189,9 @@ public final class Model {
     }
 
     /** コンシューマーラグの取得元。url は Kafka Exporter の /metrics か、Prometheus の問い合わせ URL。 */
-    public record Lag(String url, String metric, String group, Long maxLag, Map<String, String> headers) {
+    public record Lag(String url, String metric, String group, Long maxLag, Map<String, String> headers, String name) {
         public Lag {
+            name = name == null ? "" : name.strip();
             metric = metric == null || metric.isBlank() ? "kafka_consumergroup_lag" : metric.strip();
             group = group == null ? "" : group.strip();
             headers = headers == null ? Map.of() : headers;
@@ -200,7 +204,7 @@ public final class Model {
     public record LagPoint(int second, long total) {
     }
 
-    public record LagResult(List<LagStat> stats, List<LagPoint> points, Long maxLag, boolean passed, String error) {
+    public record LagResult(List<LagStat> stats, List<LagPoint> points, Long maxLag, boolean passed, String error, String name) {
     }
 
     /**
@@ -306,19 +310,19 @@ public final class Model {
             int peakRpsUsers, int breakUsers, double generatorCpuPercent, List<Stage> stages,
             List<StepStat> steps, List<Point> series, Map<String, Long> errors, List<Monitoring.Result> monitors,
             String cause, LimitSearch.Result limit, StepStat total, Map<String, Long> statuses, List<ScenarioStat> scenarios, List<ProductStat> products, List<WatchStat> watches, LagResult lag, List<DiskResult> disks, String title, Long pageViews, List<Trend> trends,
-            Network network, List<ProductCheck> productChecks, Render render) {
+            Network network, List<ProductCheck> productChecks, Render render, List<LagResult> lags) {
         /** 画面で付けた名前。空ならシナリオ名を表示する。 */
         Report withTitle(String name) {
             return new Report(id, scenarioName, baseUrl, startedAt, durationSeconds, config, passed, stopReason,
                     comfortableUsers, peakRps, peakRpsUsers, breakUsers, generatorCpuPercent, stages, steps, series,
-                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, name, pageViews, trends, network, productChecks, render);
+                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, name, pageViews, trends, network, productChecks, render, lags);
         }
 
         /** 画面の表示時間を足したもの。測らなかったテストは null。 */
         Report withRender(Render value) {
             return new Report(id, scenarioName, baseUrl, startedAt, durationSeconds, config, passed, stopReason,
                     comfortableUsers, peakRps, peakRpsUsers, breakUsers, generatorCpuPercent, stages, steps, series,
-                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, title, pageViews, trends, network, productChecks, value);
+                    errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, title, pageViews, trends, network, productChecks, value, lags);
         }
 
         public Report {

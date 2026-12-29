@@ -30,7 +30,7 @@ public final class Analysis {
             List<Model.StepStat> steps, List<Model.Point> series, Map<String, Long> errors,
             List<Monitoring.Result> monitors, LimitSearch.Result limit, Model.StepStat total, Map<String, Long> statuses,
             List<Model.ScenarioStat> scenarios, List<Model.ProductStat> products,
-            List<Model.WatchStat> watches, Model.LagResult lag,
+            List<Model.WatchStat> watches, List<Model.LagResult> lags,
             List<Model.DiskResult> disks,
             long pageViews, List<Model.Trend> trends,
             Model.Network network, List<Model.ProductCheck> productChecks) {
@@ -64,7 +64,7 @@ public final class Analysis {
         // データ到達の SLO を満たさないプロダクトがあれば、不合格
         boolean passed = comfortable >= (spike ? config.maxUsers() : config.targetUsers()) && comfortable > 0
                 && products.stream().allMatch(Model.ProductStat::passed)
-                && watches.stream().noneMatch(Model.WatchStat::degraded) && (lag == null || lag.passed()) && disks.stream().allMatch(Model.DiskResult::passed);
+                && watches.stream().noneMatch(Model.WatchStat::degraded) && lags.stream().allMatch(Model.LagResult::passed) && disks.stream().allMatch(Model.DiskResult::passed);
         // 不合格の段があるか、人数を増やしても処理件数が伸びなくなった場合を「限界に到達」とする
         int tested = sorted.stream().mapToInt(Model.Stage::users).max().orElse(0);
         boolean limitReached = sorted.stream().anyMatch(s -> !s.ok())
@@ -74,6 +74,6 @@ public final class Analysis {
         passed = passed && productChecks.stream().noneMatch(p -> p.verdict().equals("fail"));
         return new Model.Report(id, name, baseUrl, startedAt, duration, config, passed, stopReason, comfortable,
                 peak == null ? 0 : peak.rps(), peak == null ? 0 : peak.users(), breaking, cpu, stages, steps,
-                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, lag, disks, "", pageViews, trends, network, productChecks, null);
+                series, errors, monitors, cause, limit, total, statuses, scenarios, products, watches, null, disks, "", pageViews, trends, network, productChecks, null, lags);
     }
 }

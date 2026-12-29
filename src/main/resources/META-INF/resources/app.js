@@ -1303,10 +1303,8 @@ async function test(id) {
       <div class="grid">${num('負荷の前に基準を測る時間（秒）', 'baseSec', 30)}</div></section>
     <section class="mesh"><h2>コンシューマーラグ（任意）</h2>
       <p class="muted">テストの間、3秒おきに読みます。取得元は Kafka Exporter の /metrics か、Prometheus の問い合わせ URL です（登録したドメインに限ります）。</p>
-      <div class="stepRow lagRow"><div><label for="lagUrl">取得元の URL（空欄は測らない）</label><input id="lagUrl" placeholder="http://localhost:8088/metrics"></div>
-        <div><label for="lagGroup">グループ名の一部（空欄は全部）</label><input id="lagGroup"></div>
-        <div><label for="lagMax">ラグの上限（件、空欄は判定しない）</label><input id="lagMax" type="number" min="0"></div></div>
-      <label for="lagAuth">認証ヘッダー（必要な場合。値は \${secret.名前} で指定）</label><input id="lagAuth" placeholder="Bearer \${secret.prometheus}"></section>
+      <div id="lagList"></div>
+      <div class="actions"><button type="button" id="lagAdd">監視先を追加</button><span class="muted">クラスタごとに追加できます（5つまで）。</span></div></section>
     <section><h2>合格基準</h2><div class="grid"><div><label for="pct">応答時間の基準</label><select id="pct"><option value="95">p95（95%がこの時間内）</option><option value="90">p90（90%がこの時間内）</option></select></div>${num('応答時間（秒以内）', 'goal', 1, 0.1)}${num('エラー率（%未満）', 'err', 1, 0.1)}${num('目標人数（人以上）', 'tgt', 50)}</div>
       <label class="check"><input type="checkbox" id="auto" checked>エラー率が10%を超えたら自動で停止する</label></section>
     <section class="mesh"><h2>データプロダクトの評価（任意）</h2>
@@ -1474,8 +1472,9 @@ async function test(id) {
       prec: c.precision, rep: c.repeats, cool: c.cooldownSeconds, soak: c.soakSeconds, baseSec: c.baselineSeconds,
       pct: c.percentile, goal: c.goalP95Seconds, err: c.maxErrorPercent, tgt: c.targetUsers,
       settle: c.settleSeconds, orderVar: c.orderIdVar, mins: c.maxSeconds ? Math.round(c.maxSeconds / 6) / 10 : null,
-      lagUrl: c.lag?.url, lagGroup: c.lag?.group, lagMax: c.lag?.maxLag, lagAuth: c.lag?.headers?.Authorization};
+      };
     Object.entries(values).forEach(([k, v]) => { if (v != null && $(k)) $(k).value = v; });
+    fillLags(c.lags?.length ? c.lags : c.lag ? [c.lag] : []);
     $('think').checked = !!c.thinking;
     $('render').checked = !!c.render;
     syncRender();
@@ -1486,6 +1485,28 @@ async function test(id) {
     $('againNote').hidden = false;
     $('againNote').textContent = missing ? '前回の条件を入れました。削除されたシナリオや監視対象は外れています。' : '前回の条件を入れました。';
   };
+  // ラグの監視先。クラスタごとに1行。最後の1行は、消すと中身が空になる
+  const addLag = (l = {}) => {
+    if ($('lagList').children.length >= 5) return;
+    $('lagList').insertAdjacentHTML('beforeend', `<div class="lagItem"><div class="stepRow lagRow">
+      <label>名前（クラスタなど）<input class="lagName" placeholder="A クラスタ" value="${esc(l.name || '')}"></label>
+      <label>取得元の URL（空欄は測らない）<input class="lagUrl" placeholder="http://localhost:8088/metrics" value="${esc(l.url || '')}"></label>
+      <label>グループ名の一部（空欄は全部）<input class="lagGroup" value="${esc(l.group || '')}"></label>
+      <label>ラグの上限（件、空欄は判定しない）<input class="lagMax" type="number" min="0" value="${l.maxLag ?? ''}"></label></div>
+      <label>認証ヘッダー（必要な場合。値は \${secret.名前} で指定）<input class="lagAuth" placeholder="Bearer \${secret.prometheus}" value="${esc(l.headers?.Authorization || '')}"></label>
+      <div class="actions"><button type="button" class="lagRemove">この監視先を削除</button></div></div>`);
+    const item = $('lagList').lastElementChild;
+    item.querySelector('.lagRemove').onclick = () => { item.remove(); if (!$('lagList').children.length) addLag(); $('lagAdd').disabled = false; };
+    $('lagAdd').disabled = $('lagList').children.length >= 5;
+  };
+  const fillLags = list => { $('lagList').innerHTML = ''; (list.length ? list : [{}]).forEach(addLag); };
+  const readLags = () => [...$('lagList').children].map(item => {
+    const v = c => item.querySelector(c).value.trim();
+    return v('.lagUrl') ? {name: v('.lagName'), url: v('.lagUrl'), group: v('.lagGroup'),
+      maxLag: v('.lagMax') === '' ? null : Number(v('.lagMax')), headers: v('.lagAuth') ? {Authorization: v('.lagAuth')} : {}} : null;
+  }).filter(Boolean);
+  $('lagAdd').onclick = () => addLag();
+  fillLags([]);
   const mode = () => view.querySelector('[name=mode]:checked').value;
   // 限界の測定では、画面の表示時間は測らない
   const syncRender = () => {
@@ -1604,9 +1625,7 @@ async function test(id) {
     if (mix.length && mix.reduce((sum, m) => sum + m.weight, 0) !== 100) throw new Error('シナリオの割合の合計を 100% にしてください');
     const watchIds = [...view.querySelectorAll('.watch:checked')].map(c => c.value);
     if (watchIds.some(w => ids.includes(w))) throw new Error('影響を見るシナリオは、負荷をかけるシナリオと別のものを選んでください');
-    const lag = $('lagUrl').value.trim() ? {url: $('lagUrl').value.trim(), group: $('lagGroup').value,
-      maxLag: $('lagMax').value === '' ? null : n('lagMax'), headers: $('lagAuth').value.trim() ? {Authorization: $('lagAuth').value.trim()} : {}} : null;
-    await api('/run', {method: 'POST', body: {productIds: [...view.querySelectorAll('.product:checked')].map(c => c.value), settleSeconds: $('settle') ? n('settle') : null, orderIdVar: $('orderVar')?.value, diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lag, scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
+    await api('/run', {method: 'POST', body: {productIds: [...view.querySelectorAll('.product:checked')].map(c => c.value), settleSeconds: $('settle') ? n('settle') : null, orderIdVar: $('orderVar')?.value, diskIds: [...view.querySelectorAll('.disk:checked')].map(c => c.value), watchIds, baselineSeconds: n('baseSec'), lags: readLags(), scenarioId: ids[0], mix, startUsers: n('start'), maxUsers: n('max'),
       minIncrement: mode() === 'spike' ? Math.max(1, n('max') - n('start')) : n('lo'), maxIncrement: mode() === 'spike' ? Math.max(1, n('max') - n('start')) : n('hi'), stepSeconds: n('sec'), seed, maxSeconds, thinking: $('think').checked, render: $('render').checked, goalP95Seconds: n('goal'), percentile: n('pct'),
       maxErrorPercent: n('err'), targetUsers: mode() === 'spike' ? n('max') : n('tgt'), autoStop: $('auto').checked, consent: $('consent').checked,
       targetIds: [...view.querySelectorAll('.target:checked')].map(c => c.value),
@@ -1687,7 +1706,7 @@ async function running() {
       ${card(`応答時間 p${pn}`, ((last[pk] || 0) / 1000).toFixed(2) + '秒', last[pk] > goal ? '<span class="ng">▲ 目標を超過</span>' : `目標 ${status.config.goalP95Seconds}秒`, pk)}
       ${card('処理件数', last.rps + '件/秒', '直近1秒', 'rps')}
       ${card('エラー率', last.errorPercent + '%', '', 'errorPercent')}
-      ${status.lag == null ? '' : card('コンシューマーラグ', num(status.lag) + '件', '合計')}</section>
+      ${status.lag == null ? '' : card('コンシューマーラグ', num(status.lag) + '件', status.lags.length < 2 ? '合計' : status.lags.map((l, i) => `${esc(l.name || '監視先 ' + (i + 1))} ${num(l.value)}件`).join('　'))}</section>
       <div style="margin-top:24px">${status.series.length ? loadCharts(status.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100})),
         {goal: status.config.goalP95Seconds, pk, pn, requests: status.requests, failed: status.failed, pageViews: status.pageViews, runs: status.scenarioRuns})
         : '<section><p class="muted">最初の値を待っています…</p></section>'}</div>

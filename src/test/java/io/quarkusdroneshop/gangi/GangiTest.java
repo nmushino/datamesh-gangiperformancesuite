@@ -347,12 +347,12 @@ class GangiTest {
     void runsScheduleOnceAtTheChosenTime() {
         var config = new Model.RunConfig("no-such-scenario", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null);
+                null, null);
         // 定期実行で始めたときだけ、印が付く
         org.junit.jupiter.api.Assertions.assertFalse(config.scheduled());
         org.junit.jupiter.api.Assertions.assertTrue(config.startedBySchedule(true).scheduled());
         var base = new Model.Report("x", "n", "http://localhost", "2026-01-01T00:00:00Z", 1, config, true, "", 1, 1, 1, 0,
-                0, List.of(), List.of(), List.of(), Map.of(), null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                0, List.of(), List.of(), List.of(), Map.of(), null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         assertThrows(IllegalArgumentException.class, () -> schedules.create(base, List.of(1), "09:00", "UTC", false));
         assertThrows(IllegalArgumentException.class, () -> schedules.create(base, List.of(8), "09:00", "UTC", true));
         // 2026-01-05 は月曜。東京の 09:00 は UTC の 00:00
@@ -529,8 +529,17 @@ class GangiTest {
     }
 
     @Test
+    void readsOldSingleLagAsList() throws Exception {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var old = mapper.readValue("{\"startUsers\":1,\"maxUsers\":1,\"minIncrement\":1,\"maxIncrement\":1,\"stepSeconds\":1,\"seed\":1,\"goalP95Seconds\":1,\"maxErrorPercent\":1,\"targetUsers\":1,\"autoStop\":true,\"consent\":true,\"lag\":{\"url\":\"http://x/metrics\"}}",
+                Model.RunConfig.class);
+        assertEquals(List.of("http://x/metrics"), old.lags().stream().map(Model.Lag::url).toList());
+        assertEquals(null, old.lag());
+    }
+
+    @Test
     void readsKafkaExporterLag() {
-        var config = new Model.Lag("http://x/metrics", null, "orders", null, null);
+        var config = new Model.Lag("http://x/metrics", null, "orders", null, null, null);
         var values = LagMonitor.parse("# HELP x\n"
                 + "kafka_consumergroup_lag{consumergroup=\"orders-api\",topic=\"in\",partition=\"0\"} 3\n"
                 + "kafka_consumergroup_lag{consumergroup=\"orders-api\",topic=\"in\",partition=\"1\"} 4\n"
@@ -555,7 +564,8 @@ class GangiTest {
                 Map.entry("autoStop", true), Map.entry("consent", true)));
         body.put("watchIds", List.of(other));
         body.put("baselineSeconds", 5);
-        body.put("lag", Map.of("url", origin + "/", "maxLag", 0));
+        body.put("lags", List.of(Map.of("name", "A", "url", origin + "/", "maxLag", 0),
+                Map.of("name", "B", "url", origin + "/")));
         api().body(body).post("/api/run").then().statusCode(200);
         var report = awaitReport(api().get("/api/run").then().extract().path("id"));
         var product = report.products().get(0);
@@ -565,7 +575,9 @@ class GangiTest {
         var watch = report.watches().get(0);
         assertEquals(true, watch.baselineRequests() > 0 && watch.loadRequests() > 0);
         // 指標の無い応答なので、ラグは取得できず不合格
-        assertEquals(false, report.lag().passed());
+        assertEquals(List.of("A", "B"), report.lags().stream().map(Model.LagResult::name).toList());
+        // 上限を決めた監視先だけが不合格
+        assertEquals(List.of(false, true), report.lags().stream().map(Model.LagResult::passed).toList());
     }
 
     @Test

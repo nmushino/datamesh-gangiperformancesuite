@@ -114,7 +114,7 @@ function sample(points) {
 }
 
 let chartSeq = 0;
-function timeChart(title, p, {lines, unit, goal, tips, count, floor = 0, goalLabel = '目標'}) {
+function timeChart(title, p, {gaps, lines, unit, goal, tips, count, floor = 0, goalLabel = '目標'}) {
   const {left, right, top, bottom, width, height} = PLOT;
   const used = lines.filter(l => p.some(q => q[l.key] != null));
   const value = (q, l) => (q[l.key] || 0) / (l.scale || 1);
@@ -127,7 +127,8 @@ function timeChart(title, p, {lines, unit, goal, tips, count, floor = 0, goalLab
   const x = i => left + (right - left) * i / Math.max(1, p.length - 1);
   const y = v => bottom - (bottom - top) * v / max;
   const uy = v => bottom - (bottom - top) * v / users;
-  const line = f => p.map((q, i) => `${x(i).toFixed(1)},${f(q).toFixed(1)}`).join(' ');
+  // gaps を指定したグラフは、値の無い時刻を 0 にせず飛ばして線を結ぶ
+  const line = (f, key) => p.map((q, i) => gaps && key && q[key] == null ? '' : `${x(i).toFixed(1)},${f(q).toFixed(1)}`).filter(Boolean).join(' ');
   const id = 'fill' + ++chartSeq;
   const ticks = p.length > 1 ? [0, 1, 2, 3, 4, 5].map(f => Math.round(f * (p.length - 1) / 5)) : [0];
   const series = [...used.map(l => ({...l, ys: p.map(q => y(value(q, l)).toFixed(1))})),
@@ -141,7 +142,7 @@ function timeChart(title, p, {lines, unit, goal, tips, count, floor = 0, goalLab
         <text x="${right + 8}" y="${y(max * f) + 4}">${num(users * f)}</text>`).join('')}
       ${ticks.map(i => `<line class="grid-line dot" x1="${x(i)}" x2="${x(i)}" y1="${top}" y2="${bottom}"/>`).join('')}
       ${used.map((l, n) => l.fill ? `<polygon fill="url(#${id}-${n})" points="${x(0)},${bottom} ${line(q => y(value(q, l)))} ${x(p.length - 1)},${bottom}"/>` : '').join('')}
-      ${used.map(l => `<polyline fill="none" stroke="${l.color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${line(q => y(value(q, l)))}"/>`).join('')}
+      ${used.map(l => `<polyline fill="none" stroke="${l.color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${line(q => y(value(q, l)), l.key)}"/>`).join('')}
       <polyline fill="none" stroke="${USERS_COLOR}" stroke-width="2.4" stroke-linejoin="round" points="${line(q => uy(q.users))}"/>
       ${goal ? `<line class="goal" x1="${left}" x2="${right}" y1="${y(goal)}" y2="${y(goal)}"/>` : ''}
       ${[...new Set(ticks)].map(i => `<text x="${x(i)}" y="${height - 6}" text-anchor="middle">${clock(p[i]?.second || 0)}</text>`).join('')}
@@ -573,8 +574,8 @@ function reportHtml(r, actions = '', base = null) {
     ${(r.products || []).some(p => !p.passed) ? '<div class="alert mesh">▲ データの到達目標（SLO）を満たしていません。「サマリー」を確認してください。</div>' : ''}
     ${(r.productChecks || []).some(p => p.verdict === 'fail') ? '<div class="alert mesh">▲ 不合格のデータプロダクトがあります。「サマリー」を確認してください。</div>' : ''}
     ${(r.watches || []).some(w => w.degraded) ? '<div class="alert mesh">▲ 他ドメインに影響が出ています。「サマリー」を確認してください。</div>' : ''}
-    ${r.lag && !r.lag.passed ? '<div class="alert mesh">▲ コンシューマーラグが上限を超えたか、取得できませんでした。</div>' : ''}
-    ${(r.products || []).length || (r.productChecks || []).length || (r.watches || []).length || r.lag ? '<p class="muted mesh-off">データメッシュの項目は表示していません（「設定」で切り替えます）。合否は、実行したときの結果のままです。</p>' : ''}
+    ${lagList(r).some(l => !l.passed) ? '<div class="alert mesh">▲ コンシューマーラグが上限を超えたか、取得できませんでした。</div>' : ''}
+    ${(r.products || []).length || (r.productChecks || []).length || (r.watches || []).length || lagList(r).length ? '<p class="muted mesh-off">データメッシュの項目は表示していません（「設定」で切り替えます）。合否は、実行したときの結果のままです。</p>' : ''}
     ${(r.disks || []).some(d => !d.passed) ? '<div class="alert">▲ ディスクの使用率が上限を超えたか、取得できませんでした。</div>' : ''}
     ${growth.map(g => `<div class="alert">▲ ${esc(g)}</div>`).join('')}
     <div class="kpis">
@@ -756,24 +757,40 @@ function watchResults(r) {
     w.products.length ? w.products.map(p => `${esc(p.name)} ${p.passed ? '✓' : '✕'}`).join('、') : '—']))}</section>`;
 }
 
-/* コンシューマーラグの推移と、グループ・トピックごとの値。グラフは他の推移と同じ作りにする */
+/* ラグの監視先ごとの結果。以前のレポートは lag に1つだけ持つ */
+const lagList = r => r.lags?.length ? r.lags : r.lag ? [r.lag] : [];
+const LAG_COLORS = ['#257de0', '#1baf7a', '#d98a00', '#7b4fc9', '#c2477f'];
+
+/* コンシューマーラグの推移と、グループ・トピックごとの値。監視先が複数なら、1つのグラフに線を分けて描く */
 function lagResults(r) {
-  const l = r.lag;
-  if (!l) return '';
-  if (!l.stats.length) return `<section class="mesh"><h2>コンシューマーラグ</h2><p class="ng">ラグを取得できませんでした。${esc(l.error || '')}</p></section>`;
-  // ラグを読んだ時刻の、ユーザー数を添える
-  let at = 0;
-  const p = sample(l.points.map(q => {
-    while (at + 1 < r.series.length && r.series[at + 1].second <= q.second) at++;
-    return {second: q.second, lag: q.total, users: r.series[at]?.users || 0};
+  const lags = lagList(r);
+  if (!lags.length) return '';
+  const many = lags.length > 1;
+  const names = lags.map((l, i) => esc(l.name || (many ? `監視先 ${i + 1}` : '')));
+  const failed = lags.map((l, i) => l.stats.length ? '' : `<p class="ng">${names[i] ? names[i] + '：' : ''}ラグを取得できませんでした。${esc(l.error || '')}</p>`).join('');
+  if (lags.every(l => !l.stats.length)) return `<section class="mesh"><h2>コンシューマーラグ</h2>${failed}</section>`;
+  // 読む時刻は監視先ごとに少しずれるので、3秒ごとにそろえる
+  const slots = new Map();
+  lags.forEach((l, i) => l.points.forEach(q => {
+    const second = Math.round(q.second / 3) * 3;
+    const slot = slots.get(second) || slots.set(second, {second}).get(second);
+    slot['lag' + i] = Math.max(slot['lag' + i] || 0, q.total);
   }));
-  const color = '#257de0';
+  let at = 0;
+  const p = sample([...slots.values()].sort((a, b) => a.second - b.second).map(q => {
+    while (at + 1 < r.series.length && r.series[at + 1].second <= q.second) at++;
+    return {...q, users: r.series[at]?.users || 0};
+  }));
+  const lines = lags.map((l, i) => ({key: 'lag' + i, label: names[i] || 'ラグの合計', color: LAG_COLORS[i], fill: !many}));
+  // 上限の線は、すべての監視先で同じときだけ引く
+  const limit = lags.every(l => l.maxLag === lags[0].maxLag) ? lags[0].maxLag : null;
+  const named = names.some(n => n);
+  const rows = lags.flatMap((l, i) => l.stats.map(s => [...(named ? [names[i] || '—'] : []), esc(s.group), esc(s.topic), num(s.first), num(s.max), num(s.last),
+    l.maxLag == null ? '—' : s.max <= l.maxLag ? '<span class="good">上限内</span>' : `<span class="bad">▲ 上限 ${num(l.maxLag)} を超過</span>`]));
   return `<div class="cols timeCharts mesh">
-    ${p.length ? timeChart('コンシューマーラグとユーザー数（件）', p, {unit: '件', floor: 4, goal: l.maxLag, goalLabel: '上限',
-      lines: [{key: 'lag', label: 'ラグの合計', color, fill: true}],
-      tips: p.map(q => [clock(q.second), [['ラグの合計', num(q.lag) + '件', color], ['ユーザー数', q.users + '人', USERS_COLOR]]])}) : ''}
-    <section><h2>コンシューマーラグの内訳</h2>${table(['グループ', 'トピック', '開始', '最大', '終了時', '判定'], l.stats.map(s => [esc(s.group), esc(s.topic), num(s.first), num(s.max), num(s.last),
-      l.maxLag == null ? '—' : s.max <= l.maxLag ? '<span class="good">上限内</span>' : `<span class="bad">▲ 上限 ${num(l.maxLag)} を超過</span>`]))}</section></div>`;
+    ${p.length ? timeChart('コンシューマーラグとユーザー数（件）', p, {gaps: true, unit: '件', floor: 4, goal: limit, goalLabel: '上限', lines,
+      tips: p.map(q => [clock(q.second), [...lines.map(l => [l.label, q[l.key] == null ? '値なし' : num(q[l.key]) + '件', l.color]), ['ユーザー数', q.users + '人', USERS_COLOR]]])}) : ''}
+    <section><h2>コンシューマーラグの内訳</h2>${failed}${table([...(named ? ['監視先'] : []), 'グループ', 'トピック', '開始', '最大', '終了時', '判定'], rows)}</section></div>`;
 }
 
 /* データプロダクトの表を読んで評価した結果（Trino） */

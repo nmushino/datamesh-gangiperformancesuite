@@ -119,6 +119,10 @@ final class LagMonitor {
         }
     }
 
+    String name() {
+        return config.name();
+    }
+
     /** 画面に出す、直近の合計。まだ取れていなければ null。 */
     synchronized Long latest() {
         return points.isEmpty() ? null : points.get(points.size() - 1).total();
@@ -141,7 +145,7 @@ final class LagMonitor {
             for (int i = 0; i < points.size(); i += step) {
                 thinned.add(points.get(i));
             }
-            return new Model.LagResult(list, thinned, config.maxLag(), passed, error);
+            return new Model.LagResult(list, thinned, config.maxLag(), passed, error, config.name());
         }
     }
 }

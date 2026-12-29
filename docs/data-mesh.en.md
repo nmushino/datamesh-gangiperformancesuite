@@ -17,6 +17,8 @@ evaluation and the data arrival check are then hidden and not checked. Registrat
 | Impact on other domains | Test screen: choose a scenario that gets no load | Another scenario |
 | Update the catalog (OpenMetadata) | The report | `http://localhost:8088` (any dummy token) |
 
+- You can add up to 5 lag sources, one per cluster (each with its own name, URL, group and limit). They share one chart,
+  one line per source. The limit line is drawn only when all sources have the same limit; the table shows which exceeded theirs.
 - Lag is not read from Kafka directly; it reads Kafka Exporter `/metrics` or Prometheus `/api/v1/query?query=…`.
 - The contract check verifies the consumer API response, not Kafka messages. For Avro it checks types and required fields;
   for JSON Schema, type / required / properties / items / enum / additionalProperties=false.

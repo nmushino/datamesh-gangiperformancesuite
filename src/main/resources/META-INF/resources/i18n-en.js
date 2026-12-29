@@ -1386,4 +1386,12 @@ window.GANGI_EN = [
 ["ラグの合計", "Total lag"],
 ["コンシューマーラグの内訳", "Consumer lag by group and topic"],
 ["上限 {}件", "Limit {}"],
+["監視先を追加", "Add a source"],
+["クラスタごとに追加できます（5つまで）。", "Add one per cluster (up to 5)."],
+["名前（クラスタなど）", "Name (cluster etc.)"],
+["A クラスタ", "Cluster A"],
+["この監視先を削除", "Remove this source"],
+["監視先 {}", "Source {}"],
+["監視先", "Source"],
+["コンシューマーラグの監視先は5つまでです", "Up to 5 consumer lag sources"],
 ];

@@ -17,6 +17,8 @@
 | 他ドメインへの影響 | テスト実行の画面で、負荷をかけないシナリオを選ぶ | 別のシナリオ |
 | カタログ（OpenMetadata）への反映 | レポートの「カタログに反映」 | `http://localhost:8088`（仮のトークンで可） |
 
+- ラグの監視先は、クラスタごとに5つまで追加できます（名前、URL、グループ、上限をそれぞれ指定）。グラフは1つにまとめ、
+  監視先ごとに線を分けます。上限の線は、すべての監視先で上限が同じときだけ引き、超えたかどうかは内訳の表に出ます。
 - ラグは Kafka に直接つながず、Kafka Exporter の `/metrics` か Prometheus の `/api/v1/query?query=…` を読みます。
 - 契約の検査は、利用側の API の応答を確かめます。Kafka のメッセージは直接読みません。Avro は型と必須項目、
   JSON Schema は type / required / properties / items / enum / additionalProperties=false を確かめます。

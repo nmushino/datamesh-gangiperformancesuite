@@ -75,7 +75,7 @@ public class LoadRun {
     private final ArrivalTracker arrivals;
     /** 他ドメインへの影響を見るシナリオと、コンシューマーラグ。指定がなければ空と null。 */
     private final List<Watcher> watchers = new ArrayList<>();
-    private LagMonitor lag;
+    private final List<LagMonitor> lags = new ArrayList<>();
     private final List<DiskMonitor> disks = new ArrayList<>();
     private ProductMonitor products;
     private RenderMonitor render;
@@ -156,8 +156,8 @@ public class LoadRun {
         watchers.add(new Watcher(scenario, base, http, config.percentile(), parts.get(0).registered()));
     }
 
-    void lag(java.net.http.HttpRequest request) {
-        lag = new LagMonitor(http, config.lag(), request);
+    void lag(Model.Lag target, java.net.http.HttpRequest request) {
+        lags.add(new LagMonitor(http, target, request));
     }
 
     void disk(Model.Disk target) {
@@ -200,9 +200,7 @@ public class LoadRun {
 
     private void control() {
         try {
-            if (lag != null) {
-                lag.start();
-            }
+            lags.forEach(LagMonitor::start);
             disks.forEach(DiskMonitor::start);
             if (products != null) {
                 products.start();
@@ -678,7 +676,7 @@ public class LoadRun {
                 Thread.currentThread().interrupt();
             }
         }
-        var lagResult = lag == null ? null : lag.finish();
+        var lagResults = lags.stream().map(LagMonitor::finish).toList();
         var diskResults = new ArrayList<Model.DiskResult>();
         for (var d : disks) {
             try {
@@ -712,7 +710,7 @@ public class LoadRun {
         report = Analysis.report(id, name, baseUrls, startedAt.toString(),
                 (int) ((System.nanoTime() - startNanos) / 1_000_000_000L), config, stopReason,
                 Stats.round(cpuMax), stages, summaries, Thinning.series(series), Map.copyOf(errors), Thinning.monitors(monitor.results()), search == null ? null : search.result(),
-                totalStats.summary("全体", total), Map.copyOf(statuses), scenarioStats(), arrived, watches, lagResult, diskResults, totalPages.sum(),
+                totalStats.summary("全体", total), Map.copyOf(statuses), scenarioStats(), arrived, watches, lagResults, diskResults, totalPages.sum(),
                 Trends.of(disks, monitor.results(), series), network, checks).withRender(rendered);
         http.shutdownNow();
         onFinish.accept(report);
@@ -764,9 +762,19 @@ public class LoadRun {
 
     public record Status(String id, String scenarioName, boolean running, boolean finished, boolean hold, int users,
             int maxUsers, int stage, int elapsedSeconds, int nextInSeconds, String stopReason,
-            RunConfigView config, List<Model.Point> series, Map<String, Long> errors, List<Monitoring.Result> monitors, String mode, String phase, String note, Long lag, List<Model.DiskResult> disks,
+            RunConfigView config, List<Model.Point> series, Map<String, Long> errors, List<Monitoring.Result> monitors, String mode, String phase, String note, Long lag, List<LagNow> lags, List<Model.DiskResult> disks,
             long requests, long failed, long pageViews, long scenarioRuns,
             Integer remainingSeconds, boolean remainingExact, List<ArrivalTracker.Live> arrivals) {
+    }
+
+    /** 監視先ごとの、直近のラグ。まだ読めていなければ value は null。 */
+    public record LagNow(String name, Long value) {
+    }
+
+    /** 監視先すべての合計。1つも読めていなければ null。 */
+    private Long lagTotal() {
+        var values = lags.stream().map(LagMonitor::latest).filter(java.util.Objects::nonNull).toList();
+        return values.isEmpty() ? null : values.stream().mapToLong(Long::longValue).sum();
     }
 
     public record RunConfigView(double goalP95Seconds, double maxErrorPercent, int percentile) {
@@ -806,7 +814,7 @@ public class LoadRun {
                 new RunConfigView(config.goalP95Seconds(), config.maxErrorPercent(), config.percentile()), Thinning.series(series),
                 Map.copyOf(errors), Thinning.monitors(monitor.results()), config.mode(), current == null ? null : current.phase,
                 stageNote != null ? stageNote : search == null ? null : search.note(),
-                lag == null ? null : lag.latest(), disks.stream().map(DiskMonitor::result).toList(),
+                lagTotal(), lags.stream().map(l -> new LagNow(l.name(), l.latest())).toList(), disks.stream().map(DiskMonitor::result).toList(),
                 totalStats.requests(), totalStats.errors(), totalPages.sum(),
                 java.util.Arrays.stream(runs).mapToLong(LongAdder::sum).sum(), remaining, exact, arrivals.live());
     }

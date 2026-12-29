@@ -87,7 +87,10 @@ public class RunService {
             guard.checkStepHosts(scenario.steps());
             return java.util.Map.entry(scenario, guard.checkBase(scenario.baseUrl()));
         }).toList();
-        var lagRequest = lagRequest(c.lag());
+        if (c.lags().size() > 5) {
+            throw new IllegalArgumentException("コンシューマーラグの監視先は5つまでです");
+        }
+        var lagRequests = c.lags().stream().map(this::lagRequest).toList();
         var disks = c.diskIds().stream().map(id -> {
             var disk = store.get("disks", id, Model.Disk.class);
             guard.checkBase(disk.url());
@@ -106,8 +109,8 @@ public class RunService {
             LOG.infof("run %s finished: %s", report.id(), report.stopReason());
         });
         watched.forEach(w -> run.watch(w.getKey(), w.getValue()));
-        if (lagRequest != null) {
-            run.lag(lagRequest);
+        for (int i = 0; i < lagRequests.size(); i++) {
+            run.lag(c.lags().get(i), lagRequests.get(i));
         }
         disks.forEach(run::disk);
         if (!trinos.isEmpty()) {
@@ -141,9 +144,6 @@ public class RunService {
     }
 
     private java.net.http.HttpRequest lagRequest(Model.Lag lag) {
-        if (lag == null) {
-            return null;
-        }
         // 条件はレポートと定期実行に残るので、トークンそのものは受け付けない
         lag.headers().values().forEach(RunService::requireSecretName);
         var builder = java.net.http.HttpRequest.newBuilder(guard.checkBase(lag.url()))

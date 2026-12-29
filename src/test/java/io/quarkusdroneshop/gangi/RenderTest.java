@@ -44,6 +44,6 @@ class RenderTest {
 
     private static Model.RunConfig config(String mode) {
         return new Model.RunConfig("s", 1, 1, 1, 1, 1, 1, 1, 1, 1, true, true, null, mode, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, true);
+                null, null, null, null, null, null, null, null, null, null, null, true, null);
     }
 }
