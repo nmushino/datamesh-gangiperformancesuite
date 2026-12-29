@@ -5,20 +5,54 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.Optional;
 import io.quarkus.vertx.http.runtime.filters.Filters;
+import io.quarkusdroneshop.gangi.infrastructure.run.Protocol;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-/** パスワードを設定すると Basic 認証。更新系は画面からの呼び出しだけを受け付ける。 */
+/**
+ * パスワードを設定すると Basic 認証。更新系は画面からの呼び出しだけを受け付ける。
+ * 負荷生成役 (gangi.role=worker) は、共有のトークンを持つ司令役の呼び出しとヘルスチェックだけを受け付ける。
+ */
 @ApplicationScoped
 public class AccessFilter {
     @ConfigProperty(name = "gangi.password")
     Optional<String> password;
 
+    @ConfigProperty(name = "gangi.role")
+    String role;
+
+    @ConfigProperty(name = "gangi.worker.token")
+    Optional<String> workerToken;
+
+    private static final String WORKER_PATH = "/worker/";
+
+    private boolean trusted(String token) {
+        var expected = workerToken.filter(t -> !t.isBlank());
+        return token != null && expected.isPresent() && MessageDigest.isEqual(
+                expected.get().getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8));
+    }
+
     void register(@Observes Filters filters) {
         filters.register(rc -> {
             var request = rc.request();
             var path = rc.normalizedPath();
+            if (role.equals("worker")) {
+                if (path.startsWith("/q/health")) {
+                    rc.next();
+                } else if (!path.startsWith(WORKER_PATH)) {
+                    rc.response().setStatusCode(404).end();
+                } else if (!trusted(request.getHeader(Protocol.TOKEN_HEADER))) {
+                    rc.response().setStatusCode(401).end();
+                } else {
+                    rc.next();
+                }
+                return;
+            }
+            if (path.startsWith(WORKER_PATH)) {
+                rc.response().setStatusCode(404).end();
+                return;
+            }
             // 画面転送 (WebSocket) は、認証済みの API で発行した1回限りの切符で確かめる
             if (path.startsWith("/q/health") || path.equals(RecordScreen.PATH)) {
                 rc.next();

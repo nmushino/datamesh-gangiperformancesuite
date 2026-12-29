@@ -38,11 +38,14 @@ final class LoadGenerator {
     private final Map<Integer, Thread> users = new HashMap<>();
     /** 応答待ちのリクエストの送信時刻とステップ番号（仮想ユーザー番号ごと）。 */
     private final Map<Integer, long[]> inFlight = new ConcurrentHashMap<>();
+    /** このプロセスが受け持つ仮想ユーザー番号は first, first + stride, …。 */
+    private final int first;
+    private final int stride;
     private volatile int target;
     private volatile boolean running = true;
 
     LoadGenerator(HttpClient http, List<Part> parts, List<List<Map<String, String>>> rows, int[] offsets,
-            List<String> stepNames, boolean thinking, Results results) {
+            List<String> stepNames, boolean thinking, Results results, int first, int stride) {
         this.http = http;
         this.parts = parts;
         this.rows = rows;
@@ -50,12 +53,14 @@ final class LoadGenerator {
         this.stepNames = stepNames;
         this.thinking = thinking;
         this.results = results;
+        this.first = first;
+        this.stride = stride;
     }
 
     /** 人数を変える。増えた分は stagger ミリ秒の中にずらして始め、減った分は今の送信が終わると抜ける。 */
     synchronized void setTarget(int count, int stagger) {
         target = count;
-        for (int i = 0; i < count; i++) {
+        for (int i = first; i < count; i += stride) {
             if (!users.containsKey(i)) {
                 int index = i;
                 var thread = Thread.ofVirtual().name("vu-" + i).unstarted(() -> user(index, stagger));

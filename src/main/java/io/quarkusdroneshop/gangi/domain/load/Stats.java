@@ -1,5 +1,8 @@
 package io.quarkusdroneshop.gangi.domain.load;
 
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.zip.DataFormatException;
 import org.HdrHistogram.Histogram;
 
 /** 応答時間（マイクロ秒）と件数の集計。 */
@@ -14,6 +17,30 @@ public final class Stats {
             errors++;
         }
         histogram.recordValue(Math.max(1, nanos / 1000));
+    }
+
+    /** 集計を取り出して空にする。1件もなければ null。 */
+    public synchronized StatsDelta drain() {
+        if (requests == 0) {
+            return null;
+        }
+        var buffer = ByteBuffer.allocate(histogram.getNeededByteBufferCapacity());
+        int length = histogram.encodeIntoCompressedByteBuffer(buffer);
+        var delta = new StatsDelta(Arrays.copyOf(buffer.array(), length), requests, errors);
+        histogram.reset();
+        requests = 0;
+        errors = 0;
+        return delta;
+    }
+
+    public synchronized void merge(StatsDelta delta) {
+        try {
+            histogram.add(Histogram.decodeFromCompressedByteBuffer(ByteBuffer.wrap(delta.histogram()), 0));
+        } catch (DataFormatException e) {
+            throw new IllegalStateException("集計を読めません", e);
+        }
+        requests += delta.requests();
+        errors += delta.errors();
     }
 
     public synchronized long requests() {

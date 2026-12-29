@@ -1,6 +1,5 @@
 package io.quarkusdroneshop.gangi.infrastructure.run;
 
-import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
@@ -10,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 import io.quarkusdroneshop.gangi.domain.dataproduct.Product;
 import io.quarkusdroneshop.gangi.domain.dataproduct.ProductCheck;
@@ -36,7 +34,6 @@ import io.quarkusdroneshop.gangi.domain.report.Judge;
 import io.quarkusdroneshop.gangi.domain.report.Report;
 import io.quarkusdroneshop.gangi.domain.report.Thinning;
 import io.quarkusdroneshop.gangi.domain.report.Trends;
-import io.quarkusdroneshop.gangi.domain.scenario.Csv;
 import io.quarkusdroneshop.gangi.domain.scenario.Scenario;
 import io.quarkusdroneshop.gangi.domain.scenario.Step;
 import io.quarkusdroneshop.gangi.infrastructure.external.Recorder;
@@ -44,7 +41,6 @@ import io.quarkusdroneshop.gangi.infrastructure.external.TrinoClient;
 import io.quarkusdroneshop.gangi.infrastructure.http.ArrivalTracker;
 import io.quarkusdroneshop.gangi.infrastructure.http.ScenarioClient;
 import io.quarkusdroneshop.gangi.infrastructure.monitoring.ConnectProbe;
-import io.quarkusdroneshop.gangi.infrastructure.monitoring.Connections;
 import io.quarkusdroneshop.gangi.infrastructure.monitoring.DiskMonitor;
 import io.quarkusdroneshop.gangi.infrastructure.monitoring.LagMonitor;
 import io.quarkusdroneshop.gangi.infrastructure.monitoring.PodMonitor;
@@ -58,14 +54,10 @@ public class LoadRun {
     private final String id = UUID.randomUUID().toString().substring(0, 8);
     private final List<Part> parts;
     /** 全シナリオのステップを順に並べたもの。集計はこの番号で行う。 */
-    private final List<Step> steps = new ArrayList<>();
-    private final List<String> stepNames = new ArrayList<>();
+    private final List<Step> steps;
+    private final List<String> stepNames;
     private final int[] offsets;
-    private final List<List<Map<String, String>>> rows = new ArrayList<>();
     private final String name;
-    /** シナリオごとの実行回数と失敗回数。 */
-    private final LongAdder[] runs;
-    private final LongAdder[] failures;
     private final String baseUrls;
     private final RunConfig config;
     private final List<Integer> levels;
@@ -81,21 +73,11 @@ public class LoadRun {
     private final java.util.Set<String> orderIds = ConcurrentHashMap.newKeySet();
     private volatile String stageNote;
     private final Judge judge;
-    private final LoadGenerator generator;
-    private final List<Segment> segments = new ArrayList<>();
-    private final List<Stats> stepStats = new ArrayList<>();
+    private final Tally tally;
+    private final LoadSource load;
     private final List<Point> series = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private final Map<String, Long> errors = new ConcurrentHashMap<>();
-    private final Stats totalStats = new Stats();
-    private final Map<String, Long> statuses = new ConcurrentHashMap<>();
     private final Instant startedAt = Instant.now();
     private final long startNanos = System.nanoTime();
-    private volatile Segment current;
-    private volatile Stats interval = new Stats();
-    private final LongAdder intervalPages = new LongAdder();
-    private final LongAdder intervalReceived = new LongAdder();
-    private final LongAdder intervalSent = new LongAdder();
-    private final LongAdder totalPages = new LongAdder();
     private volatile int target;
     private volatile boolean running = true;
     private volatile boolean hold;
@@ -114,7 +96,8 @@ public class LoadRun {
     private ConnectProbe connect;
     private final PodMonitor monitor;
 
-    LoadRun(List<Part> parts, RunConfig config, PodMonitor monitor, Consumer<Report> onFinish) {
+    LoadRun(List<Part> parts, RunConfig config, PodMonitor monitor, RemoteLoad.Workers workers, List<String> hosts,
+            Consumer<Report> onFinish) {
         this.parts = parts;
         this.config = config;
         this.monitor = monitor;
@@ -124,28 +107,37 @@ public class LoadRun {
         this.search = config.mode().equals("limit") ? new LimitSearch() : null;
         boolean mixed = parts.size() > 1;
         int total = parts.stream().mapToInt(Part::weight).sum();
-        this.offsets = new int[parts.size()];
         var names = new ArrayList<String>();
-        for (int i = 0; i < parts.size(); i++) {
-            var scenario = parts.get(i).scenario();
-            offsets[i] = steps.size();
-            rows.add(Csv.parse(scenario.csv()));
-            for (var step : scenario.steps()) {
-                steps.add(step);
-                stepNames.add(mixed ? scenario.name() + "：" + step.name() : step.name());
-                stepStats.add(new Stats());
-            }
-            names.add(mixed ? scenario.name() + " " + Math.round(100.0 * parts.get(i).weight() / total) + "%"
+        for (var part : parts) {
+            var scenario = part.scenario();
+            names.add(mixed ? scenario.name() + " " + Math.round(100.0 * part.weight() / total) + "%"
                     : scenario.name());
         }
-        this.arrivals = new ArrivalTracker(http, steps, errors, config.percentile());
+        var catalogue = new Catalogue(parts);
+        this.steps = catalogue.steps;
+        this.stepNames = catalogue.stepNames;
+        this.offsets = catalogue.offsets;
         this.name = String.join(" + ", names);
-        this.runs = java.util.stream.Stream.generate(LongAdder::new).limit(parts.size()).toArray(LongAdder[]::new);
-        this.failures = java.util.stream.Stream.generate(LongAdder::new).limit(parts.size()).toArray(LongAdder[]::new);
         this.baseUrls = parts.stream().map(p -> p.base().toString()).distinct()
                 .collect(java.util.stream.Collectors.joining("、"));
         this.judge = new Judge(steps, stepNames, config);
-        this.generator = new LoadGenerator(http, parts, rows, offsets, stepNames, config.thinking(), new Collector());
+        this.tally = new Tally(steps.size(), parts.size(), byRamp(), this::succeeded);
+        this.arrivals = new ArrivalTracker(http, steps, tally.errors(), config.percentile());
+        if (workers == null) {
+            var generator = new LoadGenerator(http, parts, catalogue.rows, offsets, stepNames, config.thinking(),
+                    tally, 0, 1);
+            this.load = new LocalLoad(generator, tally, judge);
+        } else {
+            var plans = parts.stream().map(p -> new Protocol.PartPlan(p.scenario(), p.weight())).toList();
+            this.load = new RemoteLoad(workers, new Protocol.Plan(id, config, plans, hosts, 0, 1), tally);
+        }
+    }
+
+    private void succeeded(Step step, ScenarioClient client, long sent) {
+        remember(client);
+        if (step.arrival() != null) {
+            arrivals.track(step, client, sent);
+        }
     }
 
     public boolean searching() {
@@ -286,7 +278,7 @@ public class LoadRun {
             throw new Stopped();
         }
         // 返ってこないリクエストも、この区間の遅い応答として数える
-        addSlowPending(segment);
+        load.countSlowPending();
     }
 
     /** 通常テスト：段を順に上げる。 */
@@ -321,7 +313,7 @@ public class LoadRun {
             var segment = new Segment(count, phase, Math.min(5, seconds / 5), true);
             open(segment);
             boolean erroring = await(seconds, config.autoStop());
-            addSlowPending(segment);
+            load.countSlowPending();
             synchronized (this) {
                 closeSegment();
             }
@@ -350,28 +342,8 @@ public class LoadRun {
         return false;
     }
 
-    /** 目標時間を超えても返らない分を数える（固まった対象を「速い」と判定しないため）。 */
-    private void addSlowPending(Segment segment) {
-        long now = System.nanoTime();
-        generator.forEachPending((sent, step) -> {
-            if (now - sent > judge.goal(step) * 1e9) {
-                segment.add(step, now - sent, true);
-            }
-        });
-    }
-
     private boolean byRamp() {
         return search == null && !spiking();
-    }
-
-    /** その時刻に送ったリクエストが属する段。 */
-    private synchronized Segment sentIn(long sent) {
-        for (int i = segments.size() - 1; i >= 0; i--) {
-            if (sent >= segments.get(i).startNanos()) {
-                return segments.get(i);
-            }
-        }
-        return null;
     }
 
     /** その負荷レベルの間に測った表示時間。測らないテストは空。 */
@@ -409,18 +381,17 @@ public class LoadRun {
     }
 
     private void tick(double seconds) {
-        var stats = interval;
-        interval = new Stats();
+        var stats = tally.takeInterval();
         arrivals.tick((int) ((System.nanoTime() - startNanos) / 1_000_000_000L), target, seconds);
         series.add(new Point((int) ((System.nanoTime() - startNanos) / 1_000_000_000L), target,
                 stats.p95Ms(), Stats.round(stats.requests() / seconds), stats.errorPercent(), stats.avgMs(),
                 stats.percentileMs(50), stats.percentileMs(99), stats.percentileMs(90),
-                Stats.round(intervalPages.sumThenReset() / seconds), Connections.open(targetPorts()),
-                        generator.pending(),
-                Stats.round(intervalReceived.sumThenReset() / 1e6 / seconds),
-                Stats.round(intervalSent.sumThenReset() / 1e6 / seconds)));
-        if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {
-            cpuMax = Math.max(cpuMax, os.getProcessCpuLoad() * 100);
+                Stats.round(tally.takePages() / seconds), load.connections(targetPorts()), load.pending(),
+                Stats.round(tally.takeReceived() / 1e6 / seconds),
+                Stats.round(tally.takeSent() / 1e6 / seconds)));
+        cpuMax = Math.max(cpuMax, load.cpu());
+        if (load.lost() != null) {
+            stop(load.lost() + "ため停止（結果は無効）");
         }
         // 限界探索では、エラーが増えた段は不合格にして探索を続ける
         if (search == null && config.autoStop() && errorsOver(0)) {
@@ -442,11 +413,10 @@ public class LoadRun {
         closeSegment();
         int count = segment.users();
         target = count;
-        current = segment;
-        segments.add(segment);
+        tally.open(segment);
         levelStarted = System.nanoTime();
         // 一斉に送り始めないようにずらす
-        generator.setTarget(count, (int) Math.max(1000, (segment.measureFrom() - segment.startNanos()) / 1_000_000));
+        load.open(segment, (int) Math.max(1000, (segment.measureFrom() - segment.startNanos()) / 1_000_000));
     }
 
     public void hold(boolean value) {
@@ -455,82 +425,17 @@ public class LoadRun {
 
     public synchronized void stop(String reason) {
         if (running) {
-            // 目標時間を超えても返っていない分は、送った段の遅い応答として数える
-            if (byRamp()) {
-                long now = System.nanoTime();
-                generator.forEachPending((sent, step) -> {
-                    var segment = sentIn(sent);
-                    if (segment != null && sent >= segment.measureFrom() && now - sent > judge.goal(step) * 1e9) {
-                        segment.add(step, now - sent, true);
-                        segment.countUnanswered();
-                    }
-                });
-            }
+            // 通常テストは、目標時間を超えても返っていない分を、送った段の遅い応答として数える
+            load.stop(byRamp());
             running = false;
             stopReason = reason;
             closeSegment();
-            generator.stop();
         }
     }
 
     private void closeSegment() {
-        if (current != null) {
-            current.close();
-        }
-    }
-
-    /** 負荷を出す部分から結果を受け取り、区間と全体の集計に入れる。 */
-    private final class Collector implements LoadGenerator.Results {
-        @Override
-        public void completed(int step, long sent, ScenarioClient.Result result) {
-            var now = current;
-            if (now != null && System.nanoTime() >= now.measureFrom()) {
-                now.countDone();
-            }
-            // 通常テストは、応答が1段より長くかかっても、送った段（送った時の人数）に数える。
-            // 限界の測定とスパイクは区間ごとにその場で判定するので、区間内に返った分だけを数える
-            var segment = byRamp() ? sentIn(sent) : now;
-            if (segment != null && sent >= segment.measureFrom()) {
-                segment.add(step, result.nanos(), result.ok());
-            }
-            interval.add(result.nanos(), result.ok());
-            intervalReceived.add(result.receivedBytes());
-            intervalSent.add(result.sentBytes());
-            if (result.page()) {
-                intervalPages.increment();
-                totalPages.increment();
-            }
-            stepStats.get(step).add(result.nanos(), result.ok());
-            totalStats.add(result.nanos(), result.ok());
-            statuses.merge(result.status() == 0 ? "応答なし" : String.valueOf(result.status()), 1L, Long::sum);
-        }
-
-        @Override
-        public void scenarioEnded(int scenario, boolean failed) {
-            runs[scenario].increment();
-            if (failed) {
-                failures[scenario].increment();
-            }
-        }
-
-        @Override
-        public void failed(String message) {
-            recordError(message);
-        }
-
-        @Override
-        public void succeeded(Step step, ScenarioClient client, long sent) {
-            remember(client);
-            if (step.arrival() != null) {
-                arrivals.track(step, client, sent);
-            }
-        }
-    }
-
-    private void recordError(String message) {
-        var key = message.length() > 200 ? message.substring(0, 200) : message;
-        if (errors.size() < 50 || errors.containsKey(key)) {
-            errors.merge(key, 1L, Long::sum);
+        if (tally.current() != null) {
+            tally.current().close();
         }
     }
 
@@ -540,9 +445,10 @@ public class LoadRun {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        // 停止の処理（負荷生成役の最後の結果の取り込み）が終わるのを待ってから、区間を読む
         List<Segment> done;
         synchronized (this) {
-            done = new ArrayList<>(segments);
+            done = load.lost() == null ? List.copyOf(tally.segments()) : List.of();
         }
         if (products != null) {
             try {
@@ -576,7 +482,7 @@ public class LoadRun {
         }
         Network network = null;
         try {
-            network = connect.finish(statuses.getOrDefault("応答なし", 0L));
+            network = connect.finish(tally.statuses().getOrDefault("応答なし", 0L));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -592,17 +498,18 @@ public class LoadRun {
                 .map(s -> judge.stage(s, displayed(s), byRamp())).toList();
         double total = (System.nanoTime() - startNanos) / 1e9;
         var summaries = new ArrayList<StepStat>();
-        for (int i = 0; i < stepStats.size(); i++) {
-            summaries.add(stepStats.get(i).summary(stepNames.get(i), total)
+        for (int i = 0; i < steps.size(); i++) {
+            summaries.add(tally.step(i).summary(stepNames.get(i), total)
                     .withGoal(judge.stepGoals() ? judge.goal(i) : null));
         }
         var checks = evaluateProducts();
         report = Analysis.report(id, name, baseUrls, startedAt.toString(),
                 (int) ((System.nanoTime() - startNanos) / 1_000_000_000L), config, stopReason,
-                Stats.round(cpuMax), stages, summaries, Thinning.series(series), Map.copyOf(errors),
-                Thinning.monitors(monitor.results()), search == null ? null : search.result(),
-                totalStats.summary("全体", total), Map.copyOf(statuses), scenarioStats(), arrived, watches, lagResults,
-                diskResults, totalPages.sum(),
+                Stats.round(cpuMax), stages, summaries, Thinning.series(series), Map.copyOf(tally.errors()),
+                Thinning.monitors(monitor.results()), search == null || load.lost() != null ? null : search.result(),
+                tally.total().summary("全体", total), Map.copyOf(tally.statuses()), scenarioStats(), arrived,
+                        watches, lagResults,
+                diskResults, tally.pages(),
                 Trends.of(disks.stream().map(DiskMonitor::series).toList(), monitor.results(), series), network,
                 checks).withRender(rendered);
         http.shutdownNow();
@@ -630,7 +537,7 @@ public class LoadRun {
         var result = new ArrayList<ScenarioStat>();
         for (int i = 0; i < parts.size(); i++) {
             result.add(new ScenarioStat(parts.get(i).scenario().name(),
-                    (int) Math.round(100.0 * parts.get(i).weight() / weights), runs[i].sum(), failures[i].sum()));
+                    (int) Math.round(100.0 * parts.get(i).weight() / weights), tally.runs(i), tally.failures(i)));
         }
         return result;
     }
@@ -663,7 +570,7 @@ public class LoadRun {
         boolean exact = false;
         if (running && !hold) {
             if (spiking()) {
-                int phase = segments.size();
+                int phase = tally.segments().size();
                 int ahead = phase <= 1 ? config.soakSeconds() + config.stepSeconds() : phase == 2
                         ? config.stepSeconds() : 0;
                 int length = phase == 2 ? config.soakSeconds() : config.stepSeconds();
@@ -686,17 +593,18 @@ public class LoadRun {
             }
         }
         return new Status(id, name, running, report != null, hold, target, config.maxUsers(),
-                segments.size(), (int) ((now - startNanos) / 1_000_000_000L),
+                tally.segments().size(), (int) ((now - startNanos) / 1_000_000_000L),
                 (int) Math.max(0, config.stepSeconds() - (now - levelStarted) / 1_000_000_000L), stopReason,
                 new RunConfigView(config.goalP95Seconds(), config.maxErrorPercent(), config.percentile()),
                 Thinning.series(series),
-                Map.copyOf(errors), Thinning.monitors(monitor.results()), config.mode(), current == null ? null
-                : current.phase(),
+                Map.copyOf(tally.errors()), Thinning.monitors(monitor.results()), config.mode(),
+                        tally.current() == null ? null
+                : tally.current().phase(),
                 stageNote != null ? stageNote : search == null ? null : search.note(),
                 lagTotal(), lags.stream().map(l -> new LagNow(l.name(), l.latest())).toList(),
                 disks.stream().map(DiskMonitor::result).toList(),
-                totalStats.requests(), totalStats.errors(), totalPages.sum(),
-                java.util.Arrays.stream(runs).mapToLong(LongAdder::sum).sum(), remaining, exact, arrivals.live());
+                tally.total().requests(), tally.total().errors(), tally.pages(),
+                tally.allRuns(), remaining, exact, arrivals.live());
     }
 
     public boolean active() {

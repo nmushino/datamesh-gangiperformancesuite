@@ -1,8 +1,9 @@
 package io.quarkusdroneshop.gangi.domain.load;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** 同じ人数（限界の測定とスパイクは同じ区間）で流している間の集計。 */
 public final class Segment {
@@ -10,8 +11,8 @@ public final class Segment {
     private final long startNanos = System.nanoTime();
     private volatile long endNanos;
     private final Stats stats = new Stats();
-    private final LongAdder done = new LongAdder();
-    private final LongAdder unanswered = new LongAdder();
+    private final AtomicLong done = new AtomicLong();
+    private final AtomicLong unanswered = new AtomicLong();
     private final Map<Integer, Stats> byStep = new ConcurrentHashMap<>();
     private final String phase;
     private final long measureFrom;
@@ -32,12 +33,42 @@ public final class Segment {
 
     /** この区間の間に返ってきた件数。通常テストの件/秒はこれで出す（stats は送った段に数えるため）。 */
     public void countDone() {
-        done.increment();
+        done.incrementAndGet();
     }
 
     /** テストの終了時にまだ返っていなかった件数。stats には遅い応答として入る。 */
     public void countUnanswered() {
-        unanswered.increment();
+        unanswered.incrementAndGet();
+    }
+
+    /** 前に取り出してからの分（ステップ番号ごと）。 */
+    public Map<Integer, StatsDelta> drainSteps() {
+        var out = new HashMap<Integer, StatsDelta>();
+        byStep.forEach((step, s) -> {
+            var delta = s.drain();
+            if (delta != null) {
+                out.put(step, delta);
+            }
+        });
+        return out;
+    }
+
+    public long drainDone() {
+        return done.getAndSet(0);
+    }
+
+    public long drainUnanswered() {
+        return unanswered.getAndSet(0);
+    }
+
+    /** 他で集めた分を足す。 */
+    public void merge(Map<Integer, StatsDelta> steps, long doneCount, long unansweredCount) {
+        steps.forEach((step, delta) -> {
+            stats.merge(delta);
+            byStep.computeIfAbsent(step, k -> new Stats()).merge(delta);
+        });
+        done.addAndGet(doneCount);
+        unanswered.addAndGet(unansweredCount);
     }
 
     public void close() {
@@ -77,11 +108,11 @@ public final class Segment {
     }
 
     public long done() {
-        return done.sum();
+        return done.get();
     }
 
     public long unanswered() {
-        return unanswered.sum();
+        return unanswered.get();
     }
 
     public String phase() {

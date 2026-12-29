@@ -50,6 +50,13 @@ public class RunService {
     @ConfigProperty(name = "gangi.max-users")
     int maxUsers;
 
+    /** 負荷生成役の URL。指定があれば、負荷はそちらで出す。 */
+    @ConfigProperty(name = "gangi.workers")
+    java.util.Optional<List<String>> workerUrls;
+
+    @ConfigProperty(name = "gangi.worker.token")
+    java.util.Optional<String> workerToken;
+
     private LoadRun run;
 
     public synchronized LoadRun start(RunConfig c) {
@@ -116,7 +123,9 @@ public class RunService {
             recorder.get("/status");
         }
         var products = c.productIds().stream().map(id -> store.get("products", id, Product.class)).toList();
-        run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorIntervalMillis), report -> {
+        var workers = workers(parts, products);
+        run = new LoadRun(parts, c, new PodMonitor(kube, targets, monitorIntervalMillis), workers, guard.allowed(),
+                report -> {
             // ファイル名の順が実行順になるようにする
             store.put("reports", report.startedAt().replaceAll("[^0-9]", "").substring(0, 14) + "-" + report.id(),
                     report);
@@ -135,6 +144,24 @@ public class RunService {
         }
         run.start();
         return run;
+    }
+
+    /** 負荷生成役を使わないなら null。 */
+    private RemoteLoad.Workers workers(List<Part> parts, List<Product> products) {
+        var urls = workerUrls.orElse(List.of()).stream().map(String::strip).filter(u -> !u.isEmpty())
+                .map(java.net.URI::create).toList();
+        if (urls.isEmpty()) {
+            return null;
+        }
+        var token = workerToken.filter(t -> !t.isBlank()).orElseThrow(
+                () -> new IllegalStateException("負荷生成役を使うには、GANGI_WORKER_TOKEN を指定してください"));
+        boolean arrivals = parts.stream()
+                .flatMap(p -> p.scenario().steps().stream())
+                .anyMatch(s -> s.arrival() != null);
+        if (arrivals || !products.isEmpty()) {
+            throw new IllegalArgumentException("データの到達確認とデータプロダクトの評価は、負荷生成役を使う場合はまだ使えません");
+        }
+        return new RemoteLoad.Workers(urls, token, mapper);
     }
 
     private List<Trino> trinos(RunConfig c) {
