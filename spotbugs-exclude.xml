@@ -11,7 +11,7 @@
   <!-- 人数の段と送る間隔を散らすための乱数で、秘密の値には使わない。段の並びは seed で再現する -->
   <Match>
     <Bug pattern="PREDICTABLE_RANDOM"/>
-    <Class name="~io\.quarkusdroneshop\.gangi\.(domain\.load\.LevelPlan|infrastructure\.run\.LoadRun)(\$.*)?"/>
+    <Class name="~io\.quarkusdroneshop\.gangi\.(domain\.load\.LevelPlan|infrastructure\.run\.LoadGenerator)(\$.*)?"/>
   </Match>
   <!-- TCP の接続にかかる時間を測るだけで、データは送らない -->
   <Match>

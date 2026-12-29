@@ -172,7 +172,7 @@ public class RunService {
                 .orElse(true);
     }
 
-    private List<LoadRun.Part> parts(RunConfig c, boolean dataMesh) {
+    private List<Part> parts(RunConfig c, boolean dataMesh) {
         var mix = c.mix().isEmpty() ? List.of(new Mix(c.scenarioId(), 100)) : c.mix();
         if (mix.size() > 10 || mix.stream().map(Mix::scenarioId).distinct().count() != mix.size()
                 || mix.stream().anyMatch(m -> m.weight() < 1 || m.weight() > 100)) {
@@ -184,7 +184,7 @@ public class RunService {
                     saved.steps().stream().map(Step::withoutArrival).toList(), saved.csv(), saved.updatedAt());
             guard.checkArrivals(scenario.steps());
             guard.checkStepHosts(scenario.steps());
-            return new LoadRun.Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight(), guard::permits);
+            return new Part(scenario, guard.checkBase(scenario.baseUrl()), m.weight(), guard::permits);
         }).toList();
     }
 

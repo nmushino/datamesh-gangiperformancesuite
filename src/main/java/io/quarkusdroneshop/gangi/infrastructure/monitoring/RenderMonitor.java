@@ -24,8 +24,6 @@ import tools.jackson.databind.ObjectMapper;
  * 負荷は HTTP の再生なので、JavaScript の実行と画面の描画はここでだけ測れる。測ったテストは、この表示時間で判定する。
  */
 public class RenderMonitor {
-    /** 1つのステップ・1つの負荷レベルで、これより少ない回数の表示時間は参考値にして、判定に使わない。 */
-    public static final int MIN_SAMPLES = 20;
     /** 対象への負担を増やしすぎないように、1回終わるごとに空ける時間。 */
     private static final long PAUSE_MILLIS = 5_000;
 
@@ -118,11 +116,6 @@ public class RenderMonitor {
             }
         }
         return result;
-    }
-
-    public static double percentile(List<Double> values, int percent) {
-        var sorted = values.stream().mapToDouble(Double::doubleValue).sorted().toArray();
-        return Stats.round(sorted[Math.max(0, (int) Math.ceil(percent / 100.0 * sorted.length) - 1)]);
     }
 
     /** 測っている途中の1回は待ってから集計する。 */

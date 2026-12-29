@@ -1,5 +1,6 @@
 package io.quarkusdroneshop.gangi;
 
+import io.quarkusdroneshop.gangi.domain.monitoring.Render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
@@ -21,7 +22,7 @@ class RenderTest {
         monitor.add(20, 4, 0, mapper.readTree("[{\"step\":1,\"ok\":false,\"error\":\"HTTP 500\"}]"));
         assertEquals(List.of(100.0, 300.0, 200.0), monitor.during(10, 20).get(0));
         assertTrue(monitor.during(11, 20).isEmpty());
-        assertEquals(300, RenderMonitor.percentile(monitor.during(0, 20).get(0), 95));
+        assertEquals(300, Render.percentile(monitor.during(0, 20).get(0), 95));
         var result = monitor.summary();
         assertEquals(4, result.runs());
         assertEquals(1, result.failedRuns());
