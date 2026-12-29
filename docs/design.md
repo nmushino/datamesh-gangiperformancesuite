@@ -22,6 +22,21 @@
 | `infrastructure.persistence` | JSON ファイルへの保存 |
 | `infrastructure.interchange` | HAR の取り込み、レポートの書き出し |
 
+### 司令役と負荷生成役
+
+負荷を複数の Pod で出す場合は、同じアプリを2つの役割で動かします（`GANGI_ROLE`）。
+
+| クラス（`infrastructure.run`） | 受け持つこと |
+|---|---|
+| `LoadRun` | 人数の段、限界の探索、監視、レポート（司令役） |
+| `LoadGenerator` | 仮想ユーザーを動かす |
+| `Tally` | 結果を区間ごとに集計する。差分を取り出し、足し合わせる |
+| `RemoteLoad` / `WorkerService` | 指示と結果のやり取り（司令役 / 負荷生成役） |
+
+司令役は0.2秒ごとに今の区間と人数を指示し、負荷生成役は前回からの差分を返します。応答時間は分布（HdrHistogram）のまま
+送るので、p95 などは全体の分布から計算します。仮想ユーザーの番号は Pod の間で重ならないように分けるので、CSV の行も
+重なりません。合否の判定は `domain.report.Judge` で行います。
+
 依存の向きは、次の規則を `ArchitectureTest`（ArchUnit）で確かめています。
 
 - ドメイン層は、インフラ層、Jakarta、Quarkus、通信、ファイルに依存しない

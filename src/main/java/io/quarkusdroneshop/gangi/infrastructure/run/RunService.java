@@ -155,7 +155,9 @@ public class RunService {
         }
         var token = workerToken.filter(t -> !t.isBlank()).orElseThrow(
                 () -> new IllegalStateException("負荷生成役を使うには、GANGI_WORKER_TOKEN を指定してください"));
-        return new RemoteLoad.Workers(urls, token, mapper);
+        var workers = WorkerAddresses.expand(urls);
+        LOG.infof("using %d load workers: %s", workers.size(), workers);
+        return new RemoteLoad.Workers(workers, token, mapper);
     }
 
     private List<Trino> trinos(RunConfig c) {

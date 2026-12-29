@@ -1,0 +1,102 @@
+# 負荷を複数の Pod で出す場合だけ適用する。手順は docs/setup.md の「負荷生成役を使う」を参照。
+# 先に Secret gangi-worker（GANGI_WORKER_TOKEN）を作ること。適用した後は、oc rollout restart deployment/gangi
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gangi-workers
+data:
+  # ヘッドレス Service の名前。返る IP ごとに1台として扱う
+  GANGI_WORKERS: http://gangi-worker:8089
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gangi-worker
+  labels:
+    app.kubernetes.io/name: gangi
+  annotations:
+    image.openshift.io/triggers: >-
+      [{"from":{"kind":"ImageStreamTag","name":"gangi:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"gangi\")].image"}]
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gangi-worker
+  template:
+    metadata:
+      labels:
+        app: gangi-worker
+    spec:
+      # クラスタの API は使わない
+      automountServiceAccountToken: false
+      # できるだけ別のノードに置く（同じノードでは、合計の能力が増えにくい）
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: gangi-worker
+      containers:
+        - name: gangi
+          image: gangi:latest
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          ports:
+            - containerPort: 8089
+          envFrom:
+            # シナリオの ${secret.password} は、負荷を送る側で読む
+            - secretRef:
+                name: gangi-scenario
+                optional: true
+          env:
+            - name: GANGI_ROLE
+              value: worker
+            - name: GANGI_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: gangi-worker
+                  key: GANGI_WORKER_TOKEN
+          resources:
+            requests: {cpu: "1", memory: 1Gi}
+            limits: {cpu: "4", memory: 4Gi}
+          readinessProbe:
+            httpGet: {path: /q/health/ready, port: 8089}
+          livenessProbe:
+            httpGet: {path: /q/health/live, port: 8089}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gangi-worker
+spec:
+  # Pod ごとの IP を返す
+  clusterIP: None
+  selector:
+    app: gangi-worker
+  ports:
+    - name: http
+      port: 8089
+      targetPort: 8089
+---
+# 負荷生成役には、司令役の Pod からだけ接続できる
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gangi-worker
+spec:
+  podSelector:
+    matchLabels:
+      app: gangi-worker
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: gangi
+      ports:
+        - protocol: TCP
+          port: 8089

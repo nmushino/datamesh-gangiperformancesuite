@@ -131,8 +131,8 @@ For targets that sign in through Keycloak, see [Signing in with Keycloak](docs/s
 
 - Load is replayed HTTP. JavaScript execution and rendering time are [measured](docs/testing.en.md#screen-display-time) with one browser user, if you ask for it. Tests that measure it are judged by display time.
 - Load is based on virtual users, so fewer requests are sent when the target slows down. Figures in the degraded range can look better than reality, so we recommend not using them for evaluation.
-- The DB connection pool is [recorded](docs/monitoring.en.md#database-connection-pool) only for applications that expose the Quarkus (Agroal) metrics. Distributed load generator Pods are not available yet.
-- 50,000 or more virtual users are not supported in the current setup (one load generator Pod). The estimated limit is about 49,000, and we recommend up to 40,000 for stable runs. See [Load generation limit](docs/testing.en.md#load-generation-limit-reference) for the conditions.
+- The DB connection pool is [recorded](docs/monitoring.en.md#database-connection-pool) only for applications that expose the Quarkus (Agroal) metrics.
+- With one load generator Pod, the estimated limit is about 49,000 virtual users, and we recommend up to 40,000 for stable runs ([conditions](docs/testing.en.md#load-generation-limit-reference)). On OpenShift you can split the load by adding [load workers](docs/setup.en.md#using-load-workers-openshift), but we have not measured how far that goes.
 
 ## Documentation
 

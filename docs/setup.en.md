@@ -104,6 +104,51 @@ oc get route gangi -o jsonpath='{.spec.host}'
 
 With quarkusdroneshop-ansible, the `gangi` stage does this setup automatically.
 
+### Using load workers (OpenShift)
+
+When one Pod cannot produce enough users, you can add Pods that only generate load (load workers). The `gangi` Pod (the
+controller) still handles the screens, judgement and monitoring.
+
+**1. Create a token**
+
+The controller and the workers use the same value.
+
+```bash
+oc create secret generic gangi-worker --from-literal=GANGI_WORKER_TOKEN="$(openssl rand -hex 32)"
+```
+
+**2. Apply the definitions and restart the controller**
+
+```bash
+oc apply -f deploy/openshift-workers.yaml
+```
+
+```bash
+oc rollout restart deployment/gangi
+```
+
+Change the number of workers with `oc scale deployment/gangi-worker --replicas=4`. The controller counts the ready Pods
+when a test starts and uses them (the number appears in the `gangi` log). Do not change it while a test is running.
+
+- Only the controller Pod can connect to the workers (NetworkPolicy).
+- If a worker stops responding during a test, the test stops and its result is marked invalid. A worker that hears nothing
+  from the controller for 10 seconds stops by itself.
+- Workers read `${secret.name}` in scenarios, so put those values in the Secret `gangi-scenario`.
+- Requests reach the target from the worker Pods. Check the target's access rules and rate limits.
+
+To go back to a single Pod:
+
+```bash
+oc delete -f deploy/openshift-workers.yaml
+```
+
+```bash
+oc rollout restart deployment/gangi
+```
+
+Outside OpenShift, start workers with `GANGI_ROLE=worker` and list their URLs, separated by commas, in the controller's
+`GANGI_WORKERS`. Give both the same `GANGI_WORKER_TOKEN`.
+
 ### Running directly for development
 
 With Java 21 and Maven, you can start without containers. Recording screen operations needs the recording browser container.

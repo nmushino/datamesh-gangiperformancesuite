@@ -23,6 +23,22 @@ quarkusdroneshop-counter).
 | `infrastructure.persistence` | Saving to JSON files |
 | `infrastructure.interchange` | HAR import, report export |
 
+### Controller and load workers
+
+To generate load from several Pods, the same application runs in two roles (`GANGI_ROLE`).
+
+| Class (`infrastructure.run`) | Responsibility |
+|---|---|
+| `LoadRun` | User levels, limit search, monitoring, reports (controller) |
+| `LoadGenerator` | Runs virtual users |
+| `Tally` | Aggregates results per period; takes out and merges the differences |
+| `RemoteLoad` / `WorkerService` | Exchanging instructions and results (controller / worker) |
+
+Every 0.2 seconds the controller sends the current period and user count, and each worker returns what changed since the
+last reply. Response times travel as distributions (HdrHistogram), so p95 and the like are computed from the combined
+distribution. Virtual user numbers are divided between Pods without overlap, so CSV rows do not overlap either.
+`domain.report.Judge` decides pass or fail.
+
 `ArchitectureTest` (ArchUnit) checks these dependency rules:
 
 - The domain layer does not depend on the infrastructure layer, Jakarta, Quarkus, networking or files

@@ -104,6 +104,13 @@ spec:
             - secretRef:
                 name: gangi-scenario
                 optional: true
+            # 負荷生成役を使う場合だけ作る（deploy/openshift-workers.yaml）
+            - configMapRef:
+                name: gangi-workers
+                optional: true
+            - secretRef:
+                name: gangi-worker
+                optional: true
           env:
             # Keycloak でログインする。接続情報は Secret gangi-oidc
             # （GANGI_OIDC_ISSUER、GANGI_OIDC_CLIENT_SECRET、必要なら GANGI_OIDC_CLIENT_ID と GANGI_OIDC_ROLE）
