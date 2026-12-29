@@ -90,8 +90,8 @@ public class TargetGuard {
         return checkBase(baseUrl, List.of());
     }
 
-    /** extra は、これから登録するドメイン。 */
-    URI checkBase(String baseUrl, List<String> extra) {
+    /** http(s)://ホスト の形かだけを確かめる。登録したドメインには限らない（AI評価の接続先で使う）。 */
+    static URI checkUrl(String baseUrl) {
         URI uri;
         try {
             uri = URI.create(baseUrl == null ? "" : baseUrl.strip());
@@ -103,6 +103,12 @@ public class TargetGuard {
                 || !("http".equals(scheme) || "https".equals(scheme))) {
             throw new IllegalArgumentException("対象URLは http(s)://ホスト の形で指定してください");
         }
+        return uri;
+    }
+
+    /** extra は、これから登録するドメイン。 */
+    URI checkBase(String baseUrl, List<String> extra) {
+        var uri = checkUrl(baseUrl);
         var host = uri.getHost().toLowerCase(Locale.ROOT);
         boolean ok = java.util.stream.Stream.concat(allowed().stream(), extra.stream())
                 .anyMatch(a -> a.startsWith("*.") ? host.endsWith(a.substring(1)) : host.equals(a));

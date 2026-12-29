@@ -498,44 +498,126 @@ public class ApiResource {
     public record Me(String user) {
     }
 
+    /** 画面から API キーを登録できるか。手元（Podman）で起動するときだけ有効にする。 */
+    @org.eclipse.microprofile.config.inject.ConfigProperty(name = "gangi.ui-secrets", defaultValue = "false")
+    boolean uiSecrets;
+
+    /** 設定画面の入力。apiKey は保存だけして、返さない。 */
+    public record AiForm(String url, String model, String authorization, String provider, String apiKey) {
+        AiReview.Config config() {
+            return new AiReview.Config(url, model, authorization, provider);
+        }
+
+        String key() {
+            return apiKey == null ? "" : apiKey.strip();
+        }
+    }
+
+    /** 画面で登録した API キー。登録したときの URL と種類にだけ使う。 */
+    public record AiKey(String url, String provider, String key) {
+        boolean matches(AiReview.Config config) {
+            return url.equals(config.url()) && provider.equals(config.provider());
+        }
+    }
+
+    public record AiView(String url, String model, String authorization, String provider, boolean keySaved,
+            boolean canSaveKey) {
+    }
+
     @GET
     @Path("/ai")
-    public AiReview.Config ai() {
-        return store.list("ai", AiReview.Config.class).stream().findFirst().orElse(new AiReview.Config("", "", "", "openai"));
+    public AiView ai() {
+        return view(aiConfig());
     }
 
     @PUT
     @Path("/ai")
-    public AiReview.Config saveAi(AiReview.Config config) {
+    public AiView saveAi(AiForm form) {
+        var config = form.config();
         if (config.url().isEmpty()) {
             store.delete("ai", "default");
-            return config;
+            store.delete("aikey", "default");
+            return view(config);
         }
-        checkAi(config);
+        var key = checkedKey(form, config);
+        checkAi(config, key);
         store.put("ai", "default", config);
-        return config;
+        if (key.isEmpty()) {
+            store.delete("aikey", "default");
+        } else {
+            store.put("aikey", "default", new AiKey(config.url(), config.provider(), key));
+        }
+        return view(config);
     }
 
     @POST
     @Path("/ai/check")
-    public List<String> checkAiAccess(AiReview.Config config) throws InterruptedException {
-        checkAi(config);
+    public List<String> checkAiAccess(AiForm form) throws InterruptedException {
+        var config = form.config();
+        var key = checkedKey(form, config);
+        checkAi(config, key);
         try (var http = ScenarioClient.newHttpClient()) {
-            return AiReview.models(http, config);
+            return AiReview.models(http, withKey(config, key));
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("AI に接続できません: " + e.getMessage());
         }
     }
 
-    private void checkAi(AiReview.Config config) {
+    private AiReview.Config aiConfig() {
+        return store.list("ai", AiReview.Config.class).stream().findFirst()
+                .orElse(new AiReview.Config("", "", "", "openai"));
+    }
+
+    private AiView view(AiReview.Config config) {
+        return new AiView(config.url(), config.model(), config.authorization(), config.provider(),
+                !savedKey(config).isEmpty(), uiSecrets);
+    }
+
+    private String savedKey(AiReview.Config config) {
+        if (!uiSecrets || !config.authorization().isEmpty()) {
+            return "";
+        }
+        return store.list("aikey", AiKey.class).stream().filter(k -> k.matches(config)).map(AiKey::key).findFirst()
+                .orElse("");
+    }
+
+    /** 入力されたキーがあればそれを、無ければ同じ接続先に保存してあるキーを使う。 */
+    private String checkedKey(AiForm form, AiReview.Config config) {
+        var key = form.key();
+        if (key.isEmpty()) {
+            return savedKey(config);
+        }
+        if (!uiSecrets) {
+            throw new IllegalArgumentException("この環境では、画面から API キーを登録できません");
+        }
+        if (!config.authorization().isEmpty()) {
+            throw new IllegalArgumentException("API キーと認証ヘッダーは、どちらか一方を指定してください");
+        }
+        // 改行などが混じると、エラーの文にキーが出ることがある
+        if (!key.matches("[\\x21-\\x7e]{1,500}")) {
+            throw new IllegalArgumentException("API キーに使えない文字があります");
+        }
+        return key;
+    }
+
+    private static AiReview.Config withKey(AiReview.Config config, String key) {
+        if (key.isEmpty()) {
+            return config;
+        }
+        return new AiReview.Config(config.url(), config.model(),
+                config.provider().equals("claude") ? key : "Bearer " + key, config.provider());
+    }
+
+    private void checkAi(AiReview.Config config, String key) {
         if (config.model().isEmpty()) {
             throw new IllegalArgumentException("モデル名を指定してください");
         }
         RunService.requireSecretName(config.authorization());
-        if (config.provider().equals("claude") && config.authorization().isEmpty()) {
-            throw new IllegalArgumentException("Claude を使うには、API キーを ${secret.名前} で指定してください");
+        if (config.provider().equals("claude") && config.authorization().isEmpty() && key.isEmpty()) {
+            throw new IllegalArgumentException("Claude を使うには、API キーを指定してください");
         }
-        guard.checkBase(config.url());
+        // AI の接続先は負荷をかける相手ではないので、「ドメイン登録」は求めない
+        TargetGuard.checkUrl(config.url());
     }
 
     /** send が false なら、AI に渡す内容を返すだけで何も送らない。 */
@@ -575,13 +657,14 @@ public class ApiResource {
         if (!request.send()) {
             return new AiResponse(input, null);
         }
-        var config = ai();
+        var config = aiConfig();
         if (config.url().isEmpty()) {
             throw new IllegalArgumentException("「設定」で AI の接続先を登録してください");
         }
-        checkAi(config);
+        var key = savedKey(config);
+        checkAi(config, key);
         try (var http = ScenarioClient.newHttpClient()) {
-            var result = AiReview.ask(http, config, input);
+            var result = AiReview.ask(http, withKey(config, key), input);
             store.put("aireviews", id, result);
             return new AiResponse(input, result);
         } catch (java.io.IOException e) {

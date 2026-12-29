@@ -293,8 +293,13 @@ function cumulative(series, value) {
   });
 }
 
+// 文字列のおおよその幅（em）。大きな数値は、この幅からカードに収まる文字の大きさを決める
+function textEm(text) {
+  return [...String(text).replace(/<[^>]*>/g, '')].reduce((w, c) => w + (c.charCodeAt(0) > 255 ? 1 : .62), 0) || 1;
+}
+
 function kpi(label, value, unit, tone, trend) {
-  return `<div class="kpi ${tone || ''}"><div>${label}</div><strong>${value}<small>${unit}</small></strong>${trend ? spark(trend) : ''}</div>`;
+  return `<div class="kpi ${tone || ''}"><div>${label}</div><strong style="--em:${textEm(value)}"><span>${value}</span><wbr><small>${unit}</small></strong>${trend ? spark(trend) : ''}</div>`;
 }
 
 /* 人数を変えない10分以上の試験で、Pod あたりのメモリが前半・中盤・後半と増え続けていたら知らせる */
@@ -533,7 +538,7 @@ function reportHtml(r, actions = '', base = null) {
   const requests = t ? t.requests : r.steps.reduce((n, s) => n + s.requests, 0);
   const failed = t ? t.errors : null;
   const errorPercent = t ? t.errorPercent : null;
-  const card = (label, value, note) => `<div><div class="muted">${label}</div><div class="big">${value}</div><div class="muted">${note}</div></div>`;
+  const card = (label, value, note) => `<div><div class="muted">${label}</div><div class="big" style="--em:${textEm(value)}">${value}</div><div class="muted">${note}</div></div>`;
   const total = clock(r.durationSeconds);
   const cell = (ms, goal) => ms == null ? '—' : `<span class="${grade(ms, goal || c.goalP95Seconds)}">${sec(ms)}</span>`;
   const growth = memoryGrowth(r);

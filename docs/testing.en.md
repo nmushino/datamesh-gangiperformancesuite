@@ -150,8 +150,9 @@ The report "Summary" lists similar past tests (up to 10) and how this run compar
 ## AI review
 
 Two connection types can be registered under "Settings": an OpenAI compatible API (URL up to `/v1`), or Claude
-(`https://api.anthropic.com`, model such as `claude-opus-5-6`, API key as `${secret.anthropic}`). For Claude, set
-`GANGI_SECRET_ANTHROPIC` in the shell before `deploy/podman.sh up` and register `api.anthropic.com` as a domain. Report contents
+(`https://api.anthropic.com`, model such as `claude-opus-5-6`, API key). With Podman the key can be typed
+into the settings screen (stored unencrypted in the `gangi-data` volume, readable by the owner only, never returned to the screen,
+and sent only to the URL it was saved for). Elsewhere set `GANGI_SECRET_ANTHROPIC` and use `${secret.anthropic}`. The AI endpoint does not need to be registered as a domain. Report contents
 are sent to Anthropic and usage is billed. On supported models a fallback to another model is requested if the answer is
 declined. Not yet tried against the real Claude API.
 

@@ -1047,11 +1047,12 @@ async function settings() {
       `<a href="#" data-check="${esc(c.name)}">接続確認</a>　<a href="#" data-del="${esc(c.name)}">削除</a>`]))
       : '<p class="muted">まだありません。</p>'}<div id="checked" role="status"></div></section>
   <section><h2>AI評価の接続先</h2>
-    <p class="muted">レポートの評価に使う LLM を登録します。URL のホストは「ドメイン登録」が必要です。URL を空にして保存すると解除します。</p>
-    <div class="grid"><div><label for="aiProvider">種類</label><select id="aiProvider"><option value="openai">OpenAI 互換 API</option><option value="claude" ${ai.provider === 'claude' ? 'selected' : ''}>Claude（Anthropic の API）</option></select></div>
-      <div><label for="aiUrl">URL（OpenAI 互換は /v1 まで）</label><input id="aiUrl" value="${esc(ai.url)}" placeholder="https://qwen4.example.com/v1"></div>
+    <p class="muted">レポートの評価に使う LLM を登録します。OpenAI 互換の URL は /v1 まで入れます。認証ヘッダーは、不要なら空欄です。URL を空にして保存すると解除します。</p>
+    <div class="grid oneRow"><div><label for="aiProvider">種類</label><select id="aiProvider"><option value="openai">OpenAI 互換 API</option><option value="claude" ${ai.provider === 'claude' ? 'selected' : ''}>Claude（Anthropic の API）</option></select></div>
+      <div><label for="aiUrl">URL</label><input id="aiUrl" value="${esc(ai.url)}" placeholder="https://qwen4.example.com/v1"></div>
       <div><label for="aiModel">モデル名</label><input id="aiModel" value="${esc(ai.model || 'qwen4-35b-a3b')}"></div>
-      <div><label for="aiAuth">認証ヘッダー（Claude は API キー。不要なら空欄）</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div></div>
+      <div><label for="aiAuth">認証ヘッダー</label><input id="aiAuth" value="${esc(ai.authorization)}" placeholder="Bearer \${secret.qwen}"></div>
+      ${ai.canSaveKey ? `<div><label for="aiKey">API キー</label><input id="aiKey" type="password" autocomplete="new-password" placeholder="${ai.keySaved ? '登録済み（変えるときだけ入力）' : ''}"></div>` : ''}</div>
     <p class="muted" id="aiNote"></p>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
   <section><h2>テストの上限</h2>
@@ -1077,7 +1078,7 @@ async function settings() {
     <p class="muted">次の登録と結果をすべて消します。元に戻せません。残したいシナリオは、先に「シナリオ作成」で書き出してください。</p>
     ${table(['消すもの', '件数'], [['ドメイン', hosts.filter(h => !h.fixed).length], ['シナリオ', scenarioList.length], ['監視Pod', targets.length],
       ['ディスク監視', disks.length], ['データプロダクト', products.length], ['レポート', reportList.length], ['定期実行', scheduleList.length]])}
-    <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。AI評価の接続先が使うドメインは、初期化の後にもう一度登録してください。</p>
+    <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。Trino が使うドメインは、初期化の後にもう一度登録してください。</p>
     <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
     <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
   // 1件の設定にまとめて保存するので、変えない項目は今の値を送る
@@ -1124,10 +1125,12 @@ async function settings() {
     await settings();
     $('resetDone').textContent = '初期化しました。';
   });
-  const aiForm = () => ({url: $('aiUrl').value.trim(), model: $('aiModel').value.trim(), authorization: $('aiAuth').value.trim(), provider: $('aiProvider').value});
+  const aiForm = () => ({url: $('aiUrl').value.trim(), model: $('aiModel').value.trim(), authorization: $('aiAuth').value.trim(), provider: $('aiProvider').value, apiKey: $('aiKey') ? $('aiKey').value.trim() : ''});
   const aiNote = () => {
     $('aiNote').textContent = $('aiProvider').value === 'claude'
-      ? 'API キーは環境変数 GANGI_SECRET_名前 に設定し、${secret.名前} で指定します。api.anthropic.com の「ドメイン登録」が必要です。レポートの内容は Anthropic に送られ、利用料がかかります。' : '';
+      ? (ai.canSaveKey
+        ? 'キーは「API キー」に入力します。認証ヘッダーは空欄にします。レポートの内容は Anthropic に送られ、利用料がかかります。'
+        : 'API キーは環境変数 GANGI_SECRET_名前 に設定し、${secret.名前} で指定します。レポートの内容は Anthropic に送られ、利用料がかかります。') : '';
   };
   aiNote();
   // 種類を変えたら、その種類の例を入れる
@@ -1135,7 +1138,7 @@ async function settings() {
     const claude = $('aiProvider').value === 'claude';
     $('aiUrl').value = claude ? 'https://api.anthropic.com' : '';
     $('aiModel').value = claude ? 'claude-opus-5-6' : 'qwen4-35b-a3b';
-    $('aiAuth').value = claude ? '${secret.anthropic}' : '';
+    $('aiAuth').value = claude && !ai.canSaveKey ? '${secret.anthropic}' : '';
     aiNote();
   };
   $('aiCheck').onclick = guard(async () => {
@@ -1145,7 +1148,12 @@ async function settings() {
       $('aiFound').textContent = `接続できました。モデル: ${models.join('、') || 'なし'}`;
     } catch (e) { $('aiFound').textContent = ''; throw e; }
   });
-  $('aiSave').onclick = guard(async () => { await api('/ai', {method: 'PUT', body: aiForm()}); $('aiFound').textContent = '保存しました。'; });
+  $('aiSave').onclick = guard(async () => {
+    const saved = await api('/ai', {method: 'PUT', body: aiForm()});
+    // 入力したキーは画面に残さない
+    if ($('aiKey')) { $('aiKey').value = ''; $('aiKey').placeholder = saved.keySaved ? '登録済み（変えるときだけ入力）' : ''; }
+    $('aiFound').textContent = '保存しました。';
+  });
   $('save').onclick = guard(async () => {
     const name = $('cn').value.trim();
     if (!name) throw new Error('クラスタ名を入れてください');
@@ -1645,7 +1653,7 @@ async function running() {
     }
     $('controls').hidden = !status.running;
     $('hold').textContent = status.hold ? '保持を解除' : 'この人数で保持';
-    const card = (label, value, note, key) => `<div><div class="muted">${label}</div><div class="big">${value}</div><div class="muted">${note || ''}</div>${key ? spark(status.series.map(p => p[key])) : ''}</div>`;
+    const card = (label, value, note, key) => `<div><div class="muted">${label}</div><div class="big" style="--em:${textEm(value)}">${value}</div><div class="muted">${note || ''}</div>${key ? spark(status.series.map(p => p[key])) : ''}</div>`;
     const goal = status.config.goalP95Seconds * 1000;
     const pn = status.config.percentile, pk = `p${pn}Ms`;
     $('live').innerHTML = `<section class="grid">

@@ -152,8 +152,11 @@ Gangi Performance Suite が起動している間だけ動き、止まってい�
 | OpenAI 互換 API | `/v1` まで | `qwen4-35b-a3b` | 必要なら認証ヘッダー |
 | Claude（Anthropic の API） | `https://api.anthropic.com` | `claude-opus-5-6` | API キー（`${secret.anthropic}`） |
 
-Claude の API キーは、起動する端末の環境変数 `GANGI_SECRET_ANTHROPIC` に設定してから `deploy/podman.sh up` を実行します。
-`api.anthropic.com` の「ドメイン登録」も必要です。レポートの内容は Anthropic に送られ、利用料がかかります。
+Podman で起動した場合は、設定画面の「API キー」にキーを入力できます（OpenAI 互換の接続先でも使えます）。
+認証ヘッダーは空欄にします。キーはデータ保存先（`gangi-data` ボリューム）に、暗号化せず持ち主だけが読めるファイルで保存します。
+画面には返さず、登録した URL にだけ送ります。URL を空にして保存すると消えます。
+OpenShift では画面から登録できないので、環境変数 `GANGI_SECRET_ANTHROPIC` に設定して `${secret.anthropic}` で指定します。
+AI評価の接続先は「ドメイン登録」が不要です。レポートの内容は Anthropic に送られ、利用料がかかります。
 対応するモデルでは、回答を断られた場合に別のモデルで自動で再試行する指定を付けます。実際の Claude API では未確認です。
 
 登録すると、

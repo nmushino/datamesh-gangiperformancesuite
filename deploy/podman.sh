@@ -34,7 +34,7 @@ case "${1:-up}" in
     podman run -d --pod "$POD" --name gangi-recorder --shm-size=512m localhost/gangi-recorder:latest >/dev/null
     # パスワードは値をコマンドラインに出さず、環境変数の名前だけを渡す
     podman run -d --pod "$POD" --name gangi-app -v gangi-data:/deployments/data \
-      -e "GANGI_ALLOWED_HOSTS=${HOSTS}" ${GANGI_PASSWORD:+-e GANGI_PASSWORD} \
+      -e "GANGI_ALLOWED_HOSTS=${HOSTS}" -e GANGI_UI_SECRETS=true ${GANGI_PASSWORD:+-e GANGI_PASSWORD} \
       $(compgen -e | grep '^GANGI_SECRET_' | sed 's/^/-e /') localhost/gangi:latest >/dev/null
     echo "Gangi Performance Suite: http://localhost:${PORT}"
     [ -z "$GANGI_DUMMIES" ] || deploy/dummy.sh up
