@@ -280,7 +280,10 @@ async function addFromFile(file, baseUrl) {
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { throw new Error('JSON として読めないファイルです'); }
   if (data?.format !== 'gangi-scenario' || data.version !== 1) {
-    throw new Error('このツールで書き出したシナリオではありません。HAR は「記録を取り込む」を使ってください');
+    // 何を選んだのかが分かるように、ファイルの種類ごとに案内する
+    if (data?.log?.entries) throw new Error('これは HAR ファイルです。「記録を取り込む」で読み込んでください');
+    if (data?.products || data?.clusters) throw new Error('これは監視やデータプロダクトの定義ファイルで、シナリオではありません。定義ファイルは「監視Pod」で登録します');
+    throw new Error('シナリオのファイルではありません。シナリオ一覧の「書き出し」で保存した JSON を選んでください');
   }
   return api('/scenarios', {method: 'POST', body: {name: data.name, baseUrl: baseUrl || data.baseUrl, steps: data.steps, csv: data.csv}});
 }
