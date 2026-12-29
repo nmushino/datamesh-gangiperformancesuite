@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
@@ -32,7 +33,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Kubernetes API を読むだけのクライアント。接続先は設定にあるクラスタだけ（画面からURLは指定できない）。
+ * Kubernetes API のクライアント。接続先は設定にあるクラスタだけ（画面からURLは指定できない）。
+ * 書き込むのは、このクラスタの負荷生成役の台数（{@link #scale}）だけ。
  * 別クラスタは画面で登録するか、clusters-dir の &lt;名前&gt;.url / .token / .ca.crt で追加する。
  */
 @ApplicationScoped
@@ -50,6 +52,9 @@ public class KubeClient {
 
     @ConfigProperty(name = "gangi.kube.clusters-dir")
     Optional<String> clustersDir;
+
+    @ConfigProperty(name = "gangi.kube.namespace-file")
+    String localNamespace;
 
     @Inject
     ObjectMapper mapper;
@@ -114,24 +119,54 @@ public class KubeClient {
         return get(clusterName, "/api/v1/namespaces/" + namespace + "/pods").path("items").size();
     }
 
+    /** Deployment の台数。desired は指定した数、ready は準備のできた数。 */
+    public record Replicas(int desired, int ready) {
+    }
+
+    public Replicas replicas(String deployment) throws IOException, InterruptedException {
+        var found = get(LOCAL, deploymentPath(deployment));
+        return new Replicas(found.path("spec").path("replicas").asInt(0),
+                found.path("status").path("readyReplicas").asInt(0));
+    }
+
+    public void scale(String deployment, int replicas) throws IOException, InterruptedException {
+        send(LOCAL, deploymentPath(deployment) + "/scale", request -> request
+                .header("Content-Type", "application/merge-patch+json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"spec\":{\"replicas\":" + replicas + "}}")));
+    }
+
+    /** このアプリが動いているプロジェクトの Deployment。 */
+    private String deploymentPath(String deployment) throws IOException {
+        var namespace = read(Path.of(localNamespace));
+        if (namespace.isEmpty()) {
+            throw new IOException("OpenShift の上で動いていないため、台数は変えられません");
+        }
+        return "/apis/apps/v1/namespaces/" + namespace + "/deployments/" + deployment;
+    }
+
     private JsonNode get(String clusterName, String path) throws IOException, InterruptedException {
         return mapper.readTree(text(clusterName, path, "application/json"));
     }
 
     private String text(String clusterName, String path, String accept) throws IOException, InterruptedException {
+        return send(clusterName, path, request -> request.header("Accept", accept));
+    }
+
+    private String send(String clusterName, String path, UnaryOperator<HttpRequest.Builder> prepare)
+            throws IOException, InterruptedException {
         var cluster = cluster(clusterName);
         // CA を差し替えたら作り直す
         var http = clients.computeIfAbsent(clusterName + "\n" + cluster.ca(), n -> client(cluster.ca()));
         var request = HttpRequest.newBuilder(URI.create(cluster.url().replaceAll("/+$", "") + path))
-                .timeout(Duration.ofSeconds(10)).header("Accept", accept);
+                .timeout(Duration.ofSeconds(10));
         if (!cluster.token().isEmpty()) {
             request.header("Authorization", "Bearer " + cluster.token());
         }
-        var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        var response = http.send(prepare.apply(request).build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
             var reason = switch (response.statusCode()) {
                 case 401 -> "クラスタの認証に失敗しました（401）";
-                case 403 -> "読み取り権限がありません（403）";
+                case 403 -> "権限がありません（403）";
                 case 404 -> "見つかりません（404）";
                 default -> "クラスタAPIが HTTP " + response.statusCode() + " を返しました";
             };

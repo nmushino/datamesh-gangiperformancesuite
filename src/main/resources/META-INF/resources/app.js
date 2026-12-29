@@ -1080,6 +1080,7 @@ async function settings() {
       ${ai.canSaveKey ? `<div><label for="aiKey">API キー</label><input id="aiKey" type="password" autocomplete="new-password" placeholder="${ai.keySaved ? '登録済み（変えるときだけ入力）' : ''}"></div>` : ''}</div>
     <p class="muted" id="aiNote"></p>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
+  <section><h2>負荷生成役</h2><div id="workers"><p class="muted">読み込み中です。</p></div></section>
   <section><h2>テストの上限</h2>
     <p class="muted">テスト実行で指定できる最大ユーザー数を決めます。上げても、負荷生成の Pod 1つでその人数を出せるとは限りません。レポートの「負荷をかける側の最大CPU」が80%を超えないことを確かめてください。</p>
     <div class="grid"><div><label for="maxUsers">最大ユーザー数の上限（人）</label><input id="maxUsers" type="number" min="1" max="100000" value="${window.gangiFeatures.maxUsers}"></div></div>
@@ -1106,6 +1107,27 @@ async function settings() {
     <p class="muted">監視するクラスタ、Trino、AI評価の接続先は残ります。起動時に指定したドメインも残ります。Trino が使うドメインは、初期化の後にもう一度登録してください。</p>
     <label class="check"><input type="checkbox" id="resetOk">元に戻せないことを確認しました</label>
     <div class="actions"><button type="button" id="reset" disabled>初期化する</button><span id="resetDone" class="muted" role="status"></span></div></section>`;
+  const showWorkers = (w, note) => {
+    if (!$('workers')) return;
+    if (!w.enabled) {
+      $('workers').innerHTML = '<p class="muted">負荷生成役は使っていません。負荷は、このアプリの Pod が出します。増やす手順はドキュメントの「負荷生成役を使う」を見てください。</p>';
+      return;
+    }
+    if (w.replicas == null) {
+      $('workers').innerHTML = `<p class="muted">負荷生成役を使う設定です。台数を読めません: ${esc(w.message)}</p>`;
+      return;
+    }
+    $('workers').innerHTML = `<p class="muted">負荷を出す Pod の台数を変えます。準備のできた Pod を、テストの開始時にすべて使います。テストの実行中は変えられません。</p>
+      <div class="grid"><div><label for="workerCount">台数（1〜${w.max}）</label><input id="workerCount" type="number" min="1" max="${w.max}" value="${w.replicas}"></div></div>
+      <p class="muted">指定 ${w.replicas}台、準備のできた Pod ${w.ready}台</p>
+      <div class="actions"><button type="button" class="primary" id="workerSave">保存</button><button type="button" id="workerReload">状態を更新</button><span class="muted" role="status">${esc(note || '')}</span></div>`;
+    $('workerSave').onclick = guard(async () => {
+      showWorkers(await api('/workers', {method: 'PUT', body: {replicas: Number($('workerCount').value)}}), '保存しました。');
+    });
+    $('workerReload').onclick = guard(async () => showWorkers(await api('/workers')));
+  };
+  // クラスタの応答が遅くても、設定画面の残りは先に使えるようにする
+  api('/workers').then(w => showWorkers(w), () => showWorkers({enabled: true, replicas: null, message: '読み込めませんでした'}));
   // 1件の設定にまとめて保存するので、変えない項目は今の値を送る
   const saveFeatures = async change => {
     await api('/features', {method: 'PUT', body: {...window.gangiFeatures, ...change}});

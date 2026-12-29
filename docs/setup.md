@@ -127,7 +127,8 @@ oc apply -f deploy/openshift-workers.yaml
 oc rollout restart deployment/gangi
 ```
 
-台数は `oc scale deployment/gangi-worker --replicas=4` で変えます。司令役はテストの開始時に、準備のできた Pod を数えて使います
+台数は、画面の「設定」の「負荷生成役」か、`oc scale deployment/gangi-worker --replicas=4` で変えます（1〜20台。画面からは
+テストの実行中は変えられません）。定義を `oc apply` し直すと、ファイルの台数（2）に戻ります。司令役はテストの開始時に、準備のできた Pod を数えて使います
 （台数は `gangi` のログに出ます）。テストの実行中は、台数を変えないでください。
 
 - 負荷生成役には、司令役の Pod からだけ接続できます（NetworkPolicy）。

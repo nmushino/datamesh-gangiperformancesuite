@@ -211,6 +211,14 @@ public class RunService {
         }).toList();
     }
 
+    /** テストが動いていないときだけ実行する。終わったテストの画面は残す。 */
+    public synchronized void whileNotRunning(String refusal, Runnable action) {
+        if (run != null && run.active()) {
+            throw new IllegalStateException(refusal);
+        }
+        action.run();
+    }
+
     /** テストが動いていないときだけ実行する。実行中は、新しいテストを始めさせない。 */
     synchronized void whileIdle(Runnable action) {
         if (run != null && run.active()) {

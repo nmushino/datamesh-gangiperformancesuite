@@ -82,6 +82,33 @@ spec:
       port: 8089
       targetPort: 8089
 ---
+# 設定画面から台数を変えるための権限。このDeployment 1つに限る
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gangi-worker-scale
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [gangi-worker]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    resourceNames: [gangi-worker]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gangi-worker-scale
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gangi-worker-scale
+subjects:
+  - kind: ServiceAccount
+    name: gangi
+---
 # 負荷生成役には、司令役の Pod からだけ接続できる
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -127,7 +127,8 @@ oc apply -f deploy/openshift-workers.yaml
 oc rollout restart deployment/gangi
 ```
 
-Change the number of workers with `oc scale deployment/gangi-worker --replicas=4`. The controller counts the ready Pods
+Change the number of workers under "Load workers" in Settings, or with `oc scale deployment/gangi-worker --replicas=4`
+(1 to 20; the screen refuses while a test is running). Applying the definitions again resets it to the number in the file (2). The controller counts the ready Pods
 when a test starts and uses them (the number appears in the `gangi` log). Do not change it while a test is running.
 
 - Only the controller Pod can connect to the workers (NetworkPolicy).
