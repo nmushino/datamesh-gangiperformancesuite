@@ -1,5 +1,7 @@
 package io.quarkusdroneshop.gangi.domain.report;
 
+import io.quarkusdroneshop.gangi.domain.load.RunConfig;
+import io.quarkusdroneshop.gangi.domain.load.StepStat;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,16 +34,33 @@ public final class History {
     public record Result(int percentile, int comparable, List<Run> runs, List<Metric> metrics) {
     }
 
+    /** 比べるのに使う、過去のレポート1件分の項目。レポート全体（推移など）は持たない。 */
+    public record Past(String id, String startedAt, String name, RunConfig config, String baseUrl, boolean passed,
+            double comfortableUsers, StepStat total, double peakRps, Double cpuMax, Double memoryMax,
+            Set<String> steps) {
+    }
+
     private History() {
     }
 
+    public static Past past(Report r) {
+        return new Past(r.id(), r.startedAt(), r.title() == null || r.title().isBlank() ? r.scenarioName() : r.title(),
+                r.config(), r.baseUrl(), r.passed(), r.comfortableUsers(), r.total(), r.peakRps(),
+                peak(r, Monitoring.Result::cpuMax), peak(r, Monitoring.Result::memoryMax), steps(r));
+    }
+
     public static Result of(Report current, List<Report> all) {
+        return from(current, all.stream().map(History::past).toList());
+    }
+
+    public static Result from(Report report, List<Past> all) {
+        var current = past(report);
         int percentile = current.config().percentile() == 90 ? 90 : 95;
         var found = all.stream()
                 .filter(r -> r.startedAt().compareTo(current.startedAt()) < 0 && match(current, r) != null)
-                .sorted(Comparator.<Report>comparingInt(r -> List.of("same", "conditions", "similar")
-                        .indexOf(match(current, r))).thenComparing(Report::startedAt, Comparator.reverseOrder()))
-                .limit(LIMIT).sorted(Comparator.comparing(Report::startedAt).reversed()).toList();
+                .sorted(Comparator.<Past>comparingInt(r -> List.of("same", "conditions", "similar")
+                        .indexOf(match(current, r))).thenComparing(Past::startedAt, Comparator.reverseOrder()))
+                .limit(LIMIT).sorted(Comparator.comparing(Past::startedAt).reversed()).toList();
         var runs = found.stream().map(r -> run(r, match(current, r), differs(current, r), percentile)).toList();
         var same = runs.stream().filter(r -> r.match().equals("same")).toList();
         var now = run(current, "same", List.of(), percentile);
@@ -81,13 +100,11 @@ public final class History {
         return new Metric(key, current, Stats.round(median), min, max, judgement, worsening);
     }
 
-    private static Run run(Report r, String match, List<String> differs, int percentile) {
+    private static Run run(Past r, String match, List<String> differs, int percentile) {
         var total = r.total();
         Double response = total == null ? null : percentile == 90 ? total.p90Ms() : (Double) total.p95Ms();
-        return new Run(r.id(), r.startedAt(), r.title() == null || r.title().isBlank() ? r.scenarioName() : r.title(),
-                match, differs, r.passed(), r.comfortableUsers(), response,
-                total == null ? null : total.errorPercent(), r.peakRps(), peak(r, Monitoring.Result::cpuMax),
-                peak(r, Monitoring.Result::memoryMax));
+        return new Run(r.id(), r.startedAt(), r.name(), match, differs, r.passed(), r.comfortableUsers(), response,
+                total == null ? null : total.errorPercent(), r.peakRps(), r.cpuMax(), r.memoryMax());
     }
 
     private static Double peak(Report r, Function<Monitoring.Result, Double> value) {
@@ -96,7 +113,7 @@ public final class History {
                         .max(Double::compare).orElse(null);
     }
 
-    private static String match(Report current, Report past) {
+    private static String match(Past current, Past past) {
         if (past.config().scenarioId().equals(current.config().scenarioId())) {
             return differs(current, past).isEmpty() ? "same" : "conditions";
         }
@@ -104,7 +121,7 @@ public final class History {
                 ? "similar" : null;
     }
 
-    private static List<String> differs(Report current, Report past) {
+    private static List<String> differs(Past current, Past past) {
         var a = current.config();
         var b = past.config();
         var out = new ArrayList<String>();
@@ -141,9 +158,9 @@ public final class History {
     }
 
     /** ステップ（メソッドとパス）が一致する割合。番号とクエリは比べない。 */
-    private static double overlap(Report a, Report b) {
-        var x = steps(a);
-        var y = steps(b);
+    private static double overlap(Past a, Past b) {
+        var x = a.steps();
+        var y = b.steps();
         var both = new HashSet<>(x);
         both.retainAll(y);
         var either = new HashSet<>(x);

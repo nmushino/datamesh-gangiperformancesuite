@@ -71,6 +71,12 @@ public final class Segment {
         unanswered.addAndGet(unansweredCount);
     }
 
+    /** レポートを作った後に、応答時間の分布を手放す。区間の数と種類は残る。 */
+    public void release() {
+        stats.release();
+        byStep.clear();
+    }
+
     public void close() {
         if (endNanos == 0) {
             endNanos = System.nanoTime();

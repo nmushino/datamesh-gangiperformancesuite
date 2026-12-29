@@ -7,7 +7,7 @@ import org.HdrHistogram.Histogram;
 
 /** 応答時間（マイクロ秒）と件数の集計。 */
 public final class Stats {
-    private final Histogram histogram = new Histogram(3);
+    private Histogram histogram = new Histogram(3);
     private long requests;
     private long errors;
 
@@ -41,6 +41,13 @@ public final class Stats {
         }
         requests += delta.requests();
         errors += delta.errors();
+    }
+
+    /** 集計を捨てて、分布が使うメモリを手放す。 */
+    public synchronized void release() {
+        histogram = new Histogram(1);
+        requests = 0;
+        errors = 0;
     }
 
     public synchronized long requests() {

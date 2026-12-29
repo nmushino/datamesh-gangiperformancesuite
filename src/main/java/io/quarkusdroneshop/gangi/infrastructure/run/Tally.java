@@ -227,6 +227,13 @@ final class Tally implements LoadGenerator.Results {
         }
     }
 
+    /** レポートを作った後に呼ぶ。実行中の画面に出す全体の件数とエラーは残す。 */
+    void release() {
+        segments.forEach(Segment::release);
+        stepStats.forEach(Stats::release);
+        interval.release();
+    }
+
     Stats total() {
         return total;
     }

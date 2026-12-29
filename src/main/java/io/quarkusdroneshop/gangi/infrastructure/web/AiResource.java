@@ -181,7 +181,7 @@ public class AiResource {
     @Path("/reports/{id}/ai")
     public AiResponse evaluate(@PathParam("id") String id, AiRequest request) throws InterruptedException {
         var report = library.find(id);
-        var input = AiReview.input(report, library.earlier(report).stream().findFirst().orElse(null),
+        var input = AiReview.input(report, library.previous(report),
                 reportApi.history(id));
         if (!request.send()) {
             return new AiResponse(input, null);

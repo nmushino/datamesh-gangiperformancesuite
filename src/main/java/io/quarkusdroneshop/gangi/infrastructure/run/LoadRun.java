@@ -83,7 +83,8 @@ public class LoadRun {
     private volatile boolean hold;
     private volatile String stopReason;
     private volatile long levelStarted;
-    private volatile Report report;
+    /** レポートを保存し終えた。レポート自体は持たない。 */
+    private volatile boolean finished;
     private final LimitSearch search;
     private long lastTick = System.nanoTime();
 
@@ -512,7 +513,7 @@ public class LoadRun {
                     .withGoal(judge.stepGoals() ? judge.goal(i) : null));
         }
         var checks = evaluateProducts();
-        report = Analysis.report(id, name, baseUrls, startedAt.toString(),
+        var report = Analysis.report(id, name, baseUrls, startedAt.toString(),
                 (int) ((System.nanoTime() - startNanos) / 1_000_000_000L), config, stopReason,
                 Stats.round(cpuMax), stages, summaries, Thinning.series(series), Map.copyOf(tally.errors()),
                 Thinning.monitors(monitor.results()), search == null || load.lost() != null ? null : search.result(),
@@ -522,7 +523,13 @@ public class LoadRun {
                 Trends.of(disks.stream().map(DiskMonitor::series).toList(), monitor.results(), series), network,
                 checks).withRender(rendered);
         http.shutdownNow();
-        onFinish.accept(report);
+        try {
+            onFinish.accept(report);
+        } finally {
+            // 保存してから終了にする（直後に開いても「見つからない」にならないように）
+            tally.release();
+            finished = true;
+        }
     }
 
     /** 下流への反映を待ってから、データプロダクトを評価する。 */
@@ -601,7 +608,7 @@ public class LoadRun {
                 exact = true;
             }
         }
-        return new Status(id, name, running, report != null, hold, target, config.maxUsers(),
+        return new Status(id, name, running, finished, hold, target, config.maxUsers(),
                 tally.segments().size(), (int) ((now - startNanos) / 1_000_000_000L),
                 (int) Math.max(0, config.stepSeconds() - (now - levelStarted) / 1_000_000_000L), stopReason,
                 new RunConfigView(config.goalP95Seconds(), config.maxErrorPercent(), config.percentile()),
@@ -617,6 +624,6 @@ public class LoadRun {
     }
 
     public boolean active() {
-        return report == null;
+        return !finished;
     }
 }

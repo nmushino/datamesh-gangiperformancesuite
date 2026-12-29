@@ -41,14 +41,6 @@ public class ReportResource {
     @Inject
     ReportLibrary library;
 
-    public record ReportSummary(String id, String scenarioName, String startedAt, boolean passed,
-            int comfortableUsers, String title, String baseUrl, boolean scheduled) {
-        public static ReportSummary of(Report r) {
-            return new ReportSummary(r.id(), r.scenarioName(), r.startedAt(), r.passed(), r.comfortableUsers(),
-                    r.title(), r.baseUrl(), r.config().scheduled());
-        }
-    }
-
     public record Title(String title) {
     }
 
@@ -75,15 +67,15 @@ public class ReportResource {
     @GET
     @Path("/reports/{id}/history")
     public History.Result history(@PathParam("id") String id) {
-        return History.of(library.find(id), store.list("reports", Report.class));
+        var current = library.find(id);
+        return History.from(current, store.collect("reports", Report.class, History::past));
     }
 
     @GET
     @Path("/reports")
     public List<ReportSummary> reports() {
-        return store.list("reports", Report.class).stream()
-                .sorted(Comparator.comparing(Report::startedAt).reversed())
-                .map(ReportSummary::of)
+        return store.collect("reports", Report.class, ReportSummary::of).stream()
+                .sorted(Comparator.comparing(ReportSummary::startedAt).reversed())
                 .toList();
     }
 
@@ -96,9 +88,7 @@ public class ReportResource {
     @GET
     @Path("/reports/{id}/baselines")
     public List<ReportSummary> baselines(@PathParam("id") String id) {
-        return library.earlier(library.find(id)).stream()
-                .map(ReportSummary::of)
-                .toList();
+        return library.earlier(library.find(id));
     }
 
     public record CatalogRequest(String url, boolean send) {
@@ -126,7 +116,7 @@ public class ReportResource {
             case "csv" -> Exporter.csv(r);
             case "junit" -> Exporter.junit(r);
             case "html" -> Exporter.html(r, mapper.writeValueAsString(r),
-                    mapper.writeValueAsString(library.earlier(r).stream().findFirst().orElse(null)),
+                    mapper.writeValueAsString(library.previous(r)),
                     library.features().dataMesh());
             default -> throw new IllegalArgumentException("format は csv / html / junit です");
         };

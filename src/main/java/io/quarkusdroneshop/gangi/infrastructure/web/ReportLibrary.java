@@ -7,7 +7,6 @@ import io.quarkusdroneshop.gangi.domain.settings.Features;
 import io.quarkusdroneshop.gangi.infrastructure.persistence.Store;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.ws.rs.NotFoundException;
 
 /** レポートと機能の設定の読み出し。複数の API で使う。 */
 @ApplicationScoped
@@ -19,21 +18,29 @@ public class ReportLibrary {
     int defaultMaxUsers;
 
     public Report find(String id) {
-        return store.list("reports", Report.class).stream().filter(r -> r.id().equals(id)).findFirst()
-                .orElseThrow(NotFoundException::new);
+        return store.find("reports", id, Report.class, r -> r.id().equals(id));
     }
 
     /** 同じ条件で、これより前に実行したレポート。新しい順。 */
-    public List<Report> earlier(Report current) {
-        return store.list("reports", Report.class).stream()
-                .filter(r -> r.startedAt().compareTo(current.startedAt()) < 0
-                        && r.config().scenarioId().equals(current.config().scenarioId())
-                        && r.config().mode().equals(current.config().mode())
-                        && r.config().mix().equals(current.config().mix())
-                        && r.config().thinking().equals(current.config().thinking())
-                        && r.baseUrl().equals(current.baseUrl()))
-                .sorted(Comparator.comparing(Report::startedAt).reversed())
+    public List<ReportSummary> earlier(Report current) {
+        return store.collect("reports", Report.class, r -> comparable(current, r) ? ReportSummary.of(r) : null)
+                .stream()
+                .sorted(Comparator.comparing(ReportSummary::startedAt).reversed())
                 .toList();
+    }
+
+    /** 同じ条件の、直前の回。無ければ null。 */
+    public Report previous(Report current) {
+        return earlier(current).stream().findFirst().map(r -> find(r.id())).orElse(null);
+    }
+
+    private static boolean comparable(Report current, Report r) {
+        return r.startedAt().compareTo(current.startedAt()) < 0
+                && r.config().scenarioId().equals(current.config().scenarioId())
+                && r.config().mode().equals(current.config().mode())
+                && r.config().mix().equals(current.config().mix())
+                && r.config().thinking().equals(current.config().thinking())
+                && r.baseUrl().equals(current.baseUrl());
     }
 
     /** 保存名。実行時（RunService）と同じ作り方にする。 */
