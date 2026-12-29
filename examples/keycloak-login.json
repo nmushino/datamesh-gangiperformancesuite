@@ -1,7 +1,7 @@
 {
   "format": "gangi-scenario",
   "version": 1,
-  "name": "Keycloak の画面でログイン",
+  "name": "Keycloak の画面でログインとログアウト",
   "baseUrl": "http://localhost:8088",
   "steps": [
     {
@@ -62,7 +62,47 @@
       "thinkMaxMs": 1000,
       "expectStatus": "200",
       "expectText": "ログインしています"
+    },
+    {
+      "name": "ログアウト",
+      "method": "GET",
+      "path": "/logout",
+      "headers": {},
+      "body": "",
+      "extracts": [
+        {
+          "name": "logout",
+          "type": "header",
+          "expr": "location"
+        }
+      ],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "302"
+    },
+    {
+      "name": "Keycloak からログアウト",
+      "method": "GET",
+      "path": "${logout}",
+      "headers": {},
+      "body": "",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "302"
+    },
+    {
+      "name": "ログアウトの確認",
+      "method": "GET",
+      "path": "http://localhost:8180/realms/gangi/protocol/openid-connect/auth?client_id=gangi-dummy&response_type=code&scope=openid&redirect_uri=http%3A%2F%2Flocalhost%3A8088%2Fcallback",
+      "headers": {},
+      "body": "",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "200",
+      "expectText": "kc-form-login"
     }
   ],
-  "csv": "user,password\ndemo,demo-local-only\n"
+  "csv": "user,password\ndemo,test\n"
 }

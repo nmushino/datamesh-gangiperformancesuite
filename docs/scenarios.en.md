@@ -47,10 +47,11 @@ extracted URL as is. Cookies are kept per host.
 
 | Method | Steps | Example |
 |---|---|---|
-| Sign-in page | Open the authorization URL, extract the form action, post the user name and password, open the redirect URL | [keycloak-login.json](../examples/keycloak-login.json) |
-| Token | Post to the token URL, extract `access_token`, send it in `Authorization` | [keycloak-token.json](../examples/keycloak-token.json) |
+| Sign-in page | Open the authorization URL, extract the form action, post the user name and password, open the redirect URL; then sign out and check it | [keycloak-login.json](../examples/keycloak-login.json) |
+| Token | Post to the token URL, extract `access_token`, send it in `Authorization`; then sign out by posting `refresh_token` | [keycloak-token.json](../examples/keycloak-token.json) |
 
 The examples are for the `keycloak` [dummy environment](setup.en.md#dummy-environments). Import them on the "Scenarios" screen and register `localhost` as a domain.
+Without signing out, Keycloak sessions pile up on every iteration.
 For a real target, replace the URLs, client and user. Pass passwords through the CSV or `${secret.name}`.
 Screen recording and HAR import leave out other hosts, so write the sign-in steps from the examples.
 

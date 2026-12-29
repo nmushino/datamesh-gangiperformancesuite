@@ -33,9 +33,30 @@ async function work(res) {
   return !res.destroyed;
 }
 
+// 書体は Keycloak のログイン画面と同じ Red Hat。ファイルは Keycloak から中継し、無いときは代わりの書体になる
+const FONT_FILES = {text: 'RedHatText/RedHatText-Regular', medium: 'RedHatText/RedHatText-Medium', display: 'RedHatDisplay/RedHatDisplay-Medium'};
+const FONTS = [['RedHatText', 400, 'text'], ['RedHatText', 500, 'medium'], ['RedHatDisplay', 500, 'display']]
+  .map(([family, weight, name]) => `@font-face{font-family:${family};font-weight:${weight};font-display:swap;src:url(/fonts/${name}.woff2) format("woff2")}`).join('');
+let fontBase;
+
+async function font(res, name) {
+  // Keycloak の静的ファイルは版ごとの場所にあるので、ログイン画面から読み取る
+  if (!fontBase) {
+    const login = await (await fetch(`${KEYCLOAK}/auth?client_id=gangi-dummy&response_type=code&redirect_uri=${encodeURIComponent('http://localhost:8088/callback')}`)).text();
+    fontBase = /\/resources\/[\w.-]+\//.exec(login)?.[0];
+  }
+  const found = fontBase && await fetch(new URL(`${fontBase}common/keycloak/vendor/patternfly-v5/assets/fonts/${FONT_FILES[name]}.woff2`, KEYCLOAK));
+  if (!found?.ok) {
+    res.writeHead(404);
+    return res.end();
+  }
+  res.writeHead(200, {'Content-Type': 'font/woff2', 'Cache-Control': 'max-age=86400'});
+  res.end(Buffer.from(await found.arrayBuffer()));
+}
+
 const esc = v => String(v).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const page = (title, body) => `<!doctype html><html lang="ja"><meta charset="utf-8"><title>${title}</title>
-<style>body{font:18px/1.6 system-ui,sans-serif;max-width:640px;margin:32px auto;padding:0 16px}input,select,button{font:inherit;padding:6px 10px;margin:4px 0}</style>
+<style>${FONTS}body{font:18px/1.6 RedHatText,helvetica,arial,sans-serif;max-width:640px;margin:32px auto;padding:0 16px}h1{font-family:RedHatDisplay,helvetica,arial,sans-serif;font-weight:500}input,select,button{font:inherit;padding:6px 10px;margin:4px 0}</style>
 <p><a href="/">ダミー店</a>　<a href="/admin">遅さとエラーの設定</a></p><h1>${title}</h1>${body}</html>`;
 
 function send(res, status, html, headers = {}) {
@@ -73,14 +94,23 @@ async function secure(req, res, pathname, json) {
       return true;
     }
     const id = crypto.randomUUID();
-    sessions.set(id, true);
+    // ログアウトのときに Keycloak へ渡すので、ID トークンを覚える
+    sessions.set(id, (await token.json()).id_token);
     if (sessions.size > 100_000) sessions.delete(sessions.keys().next().value);
     send(res, 302, '', {Location: '/mypage', 'Set-Cookie': `dummy_session=${id}; Path=/; HttpOnly`});
     return true;
   }
+  const id = /(?:^|; )dummy_session=([^;]+)/.exec(req.headers.cookie || '')?.[1];
+  if (pathname === '/logout') {
+    const hint = sessions.get(id);
+    sessions.delete(id);
+    const back = encodeURIComponent(`http://${req.headers.host}/`);
+    send(res, 302, '', {'Set-Cookie': 'dummy_session=; Path=/; Max-Age=0',
+      Location: hint ? `${KEYCLOAK}/logout?id_token_hint=${hint}&post_logout_redirect_uri=${back}` : '/'});
+    return true;
+  }
   if (pathname === '/mypage') {
-    const id = /(?:^|; )dummy_session=([^;]+)/.exec(req.headers.cookie || '')?.[1];
-    if (sessions.has(id)) send(res, 200, page('マイページ', '<p>ログインしています。</p>'));
+    if (sessions.has(id)) send(res, 200, page('マイページ', '<p>ログインしています。</p><p><a href="/logout">ログアウト</a></p>'));
     else send(res, 302, '', {Location: `${KEYCLOAK}/auth?client_id=gangi-dummy&response_type=code&scope=openid&redirect_uri=${encodeURIComponent(redirect)}`});
     return true;
   }
@@ -166,6 +196,8 @@ http.createServer(async (req, res) => {
       // 違反するデータは、item が無い
       return json(200, found.bad ? {orderId, status: 'ready'} : {orderId, item: found.item, status: 'ready'});
     }
+    const wanted = /^\/fonts\/(text|medium|display)\.woff2$/.exec(pathname)?.[1];
+    if (wanted && KEYCLOAK) return await font(res, wanted);
     if (!await work(res)) return;
     if (KEYCLOAK && await secure(req, res, pathname, json)) return;
     if (req.method === 'GET' && pathname === '/') {

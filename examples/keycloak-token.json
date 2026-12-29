@@ -1,7 +1,7 @@
 {
   "format": "gangi-scenario",
   "version": 1,
-  "name": "Keycloak のトークンで API",
+  "name": "Keycloak のトークンで API とログアウト",
   "baseUrl": "http://localhost:8088",
   "steps": [
     {
@@ -17,6 +17,11 @@
           "name": "token",
           "type": "json",
           "expr": "access_token"
+        },
+        {
+          "name": "refresh",
+          "type": "json",
+          "expr": "refresh_token"
         }
       ],
       "thinkMinMs": 500,
@@ -34,7 +39,33 @@
       "thinkMinMs": 500,
       "thinkMaxMs": 1000,
       "expectText": "ok"
+    },
+    {
+      "name": "ログアウト",
+      "method": "POST",
+      "path": "http://localhost:8180/realms/gangi/protocol/openid-connect/logout",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "client_id=gangi-dummy&refresh_token=${refresh}",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "204"
+    },
+    {
+      "name": "ログアウトの確認",
+      "method": "GET",
+      "path": "/secure/api/profile",
+      "headers": {
+        "Authorization": "Bearer ${token}"
+      },
+      "body": "",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "expectStatus": "401"
     }
   ],
-  "csv": "user,password\ndemo,demo-local-only\n"
+  "csv": "user,password\ndemo,test\n"
 }
