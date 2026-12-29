@@ -229,7 +229,7 @@ public class ApiResource {
         var imported = HarImporter.parse(request.har(), request.skipStatic(), request.mask(), request.detectCsrf(),
                 guard::permits);
         var scenario = save(UUID.randomUUID().toString(), new Model.Scenario(null, request.name(), imported.baseUrl(),
-                imported.steps(), "", null));
+                imported.steps(), imported.passwords().isEmpty() ? "" : String.join(",", imported.passwords()) + "\n", null));
         store.put("candidates", scenario.id(), new Candidates(imported.candidates()));
         var warnings = new ArrayList<>(imported.warnings());
         if (!imported.candidates().isEmpty()) {
@@ -244,6 +244,18 @@ public class ApiResource {
     }
 
     public record Candidates(List<Correlator.Candidate> items) {
+    }
+
+    public record MergeRequest(String first, String second, String name) {
+    }
+
+    /** first の後ろに second のステップをつないだシナリオを、新しく登録する。元の2つは残す。 */
+    @POST
+    @Path("/scenarios/merge")
+    public Model.Scenario merge(MergeRequest request) {
+        var first = store.get("scenarios", request.first(), Model.Scenario.class);
+        var second = store.get("scenarios", request.second(), Model.Scenario.class);
+        return save(UUID.randomUUID().toString(), ScenarioMerge.merge(first, second, request.name()));
     }
 
     @GET

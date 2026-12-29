@@ -8,9 +8,11 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -27,12 +29,13 @@ public final class HarImporter {
             + "|accept-language|cache-control|connection|content-length|cookie|dnt|expect|host|keep-alive|origin"
             + "|pragma|priority|purpose|referer|te|trailer|transfer-encoding|upgrade|upgrade-insecure-requests"
             + "|user-agent|via)");
+    private static final Pattern PASSWORD = Pattern.compile("(?i).*(passw|pwd).*");
     private static final Pattern INPUT_TAG = Pattern.compile("(?i)<input\\b[^>]*>");
     private static final Pattern HEADING = Pattern.compile("(?i)<h1\\b[^>]*>([^<&]{2,80})</h1>");
     private static final Pattern JSON_FIELD = Pattern.compile("\"([^\"\\\\]+)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
 
     public record Imported(String baseUrl, List<Model.Step> steps, int skipped, List<String> warnings,
-            List<Correlator.Candidate> candidates) {
+            List<Correlator.Candidate> candidates, List<String> passwords) {
     }
 
     private HarImporter() {
@@ -140,8 +143,10 @@ public final class HarImporter {
             linkCsrf(steps, responses, warnings);
             linkHidden(steps, responses);
         }
+        // 本文のパスワードは、画面で入れられるように CSV の列にする
+        var passwords = new LinkedHashSet<String>();
         if (mask) {
-            steps.replaceAll(s -> mask(s, warnings));
+            steps.replaceAll(s -> mask(s, warnings, passwords));
         }
         if (basic != null && basic.equals(origin) && steps.stream().noneMatch(s -> s.headers().keySet().stream()
                 .anyMatch(k -> k.equalsIgnoreCase("authorization")))) {
@@ -160,7 +165,7 @@ public final class HarImporter {
             seen.add(new Correlator.Response(responses.get(i), locations.get(i)));
         }
         return new Imported(origin, steps, skipped, warnings.stream().distinct().toList(),
-                Correlator.find(steps, seen));
+                Correlator.find(steps, seen), List.copyOf(passwords));
     }
 
     /** 前の応答の Location に飛んだステップは、毎回その Location を使う（認可コードなどは1回しか使えない）。 */
@@ -451,7 +456,7 @@ public final class HarImporter {
     }
 
     /** パスワードや認証情報は保存せず、Secret の差し込みにする。 */
-    private static Model.Step mask(Model.Step step, List<String> warnings) {
+    private static Model.Step mask(Model.Step step, List<String> warnings, Set<String> passwords) {
         var headers = new LinkedHashMap<String, String>();
         for (var h : step.headers().entrySet()) {
             var name = h.getKey();
@@ -464,28 +469,28 @@ public final class HarImporter {
             var out = new StringBuilder();
             while (m.find()) {
                 var replaced = isSecret(m.group(1), m.group(2))
-                        ? "\"" + m.group(1) + "\":\"" + secret(m.group(1), warnings) + "\""
+                        ? "\"" + m.group(1) + "\":\"" + hidden(m.group(1), warnings, passwords) + "\""
                         : m.group();
                 m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(replaced));
             }
             body = m.appendTail(out).toString();
         } else if (body != null) {
-            body = maskPairs(body, warnings);
+            body = maskPairs(body, warnings, passwords);
         }
         var path = step.path();
         int q = path.indexOf('?');
         if (q >= 0) {
-            path = path.substring(0, q + 1) + maskPairs(path.substring(q + 1), warnings);
+            path = path.substring(0, q + 1) + maskPairs(path.substring(q + 1), warnings, null);
         }
         return with(step, headers, body, path);
     }
 
-    private static String maskPairs(String text, List<String> warnings) {
+    private static String maskPairs(String text, List<String> warnings, Set<String> passwords) {
         var parts = text.split("&");
         for (int i = 0; i < parts.length; i++) {
             var kv = parts[i].split("=", 2);
             if (kv.length == 2 && isSecret(kv[0], kv[1])) {
-                parts[i] = kv[0] + "=" + secret(kv[0], warnings);
+                parts[i] = kv[0] + "=" + hidden(kv[0], warnings, passwords);
             }
         }
         return String.join("&", parts);
@@ -494,6 +499,17 @@ public final class HarImporter {
     private static boolean isSecret(String key, String value) {
         return SECRET.matcher(key).matches() && !CSRF.matcher(key).matches() && !value.isEmpty()
                 && !value.startsWith("${");
+    }
+
+    /** 本文のパスワードは CSV の列に、そのほかは環境変数の差し込みにする。passwords が null なら、すべて環境変数。 */
+    private static String hidden(String key, List<String> warnings, Set<String> passwords) {
+        if (passwords == null || !PASSWORD.matcher(key).matches()) {
+            return secret(key, warnings);
+        }
+        var name = key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "_");
+        passwords.add(name);
+        warnings.add("パスワードは保存していません。テストデータの CSV の " + name + " の列の下の行に、値を入れてください");
+        return "${" + name + "}";
     }
 
     private static String secret(String key, List<String> warnings) {

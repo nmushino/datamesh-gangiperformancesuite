@@ -1303,4 +1303,13 @@ window.GANGI_EN = [
 ["対象外のホストへは送れません（送り先は、いずれかのステップのパスに URL で書いてください）: {}", "Cannot send to a host outside the target (write the destination as a URL in the path of one of the steps): {}"],
 ["許可されていないホストへは送れません（「ドメイン登録」で登録してください）: {}", "Cannot send to a host that is not allowed (register it under \"Domains\"): {}"],
 ["別のホストへの通信は含まれません（「ドメイン登録」に登録すると取り込みます）: {}", "Traffic to another host is left out (register it under \"Domains\" to import it): {}"],
+["空のシナリオを作る", "Create a blank scenario"],
+["「空のシナリオを作る」は、記録せずに、対象URLを開くステップだけのシナリオを作ります。続きは編集画面で入力します。", "\"Create a blank scenario\" records nothing: it makes a scenario with just one step that opens the target URL. Fill in the rest on the edit screen."],
+["シナリオを統合する", "Merge scenarios"],
+["1つ目のステップの後ろに2つ目のステップをつないで、新しいシナリオを作ります。元の2つは残ります。値の名前が重なるときは、2つ目の名前の後ろに「_2」を付けます。", "The steps of the second are appended to the first as a new scenario. Both originals are kept. Where value names clash, \"_2\" is added to the one from the second."],
+["1つ目（先に実行する）", "First (runs first)"],
+["2つ目（後に実行する）", "Second (runs after)"],
+["統合後のシナリオ名", "Name of the merged scenario"],
+["統合して保存", "Merge and save"],
+["パスワードは保存していません。テストデータの CSV の {} の列の下の行に、値を入れてください", "The password was not saved. Enter a value in the row under the {} column of the test data CSV"],
 ];

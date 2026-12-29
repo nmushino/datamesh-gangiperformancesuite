@@ -21,6 +21,7 @@ A scenario is the sequence of operations one virtual user performs. There are fo
 
 1. Choose the domain.
 2. Enter a scenario name and target URL, then press "Start recording".
+   To type the steps instead of recording, press "Create a blank scenario" and use "Add step" on the edit screen.
 3. A recording window opens. Operate it as usual.
 
 ![Recording](images/en/record.png)

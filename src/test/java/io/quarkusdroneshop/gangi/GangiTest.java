@@ -115,10 +115,12 @@ class GangiTest {
                 "detectCsrf", true)).post("/api/scenarios/import").then().statusCode(200).extract().jsonPath();
         assertEquals(1, imported.getInt("skipped"));
         var body = imported.getString("scenario.steps[1].body");
-        assertEquals("user=a&password=${secret.password}&_csrf=${_csrf}", body);
+        assertEquals("user=a&password=${password}&_csrf=${_csrf}", body);
+        // 本文のパスワードは保存せず、CSV の列だけを用意する
+        assertEquals("password\n", imported.getString("scenario.csv"));
         var id = imported.getString("scenario.id");
 
-        // secret は未設定なので、固定値に置き換えて実行する
+        // CSV の値は空なので、固定値に置き換えて実行する
         var scenario = imported.getMap("scenario");
         @SuppressWarnings("unchecked")
         var steps = (List<Map<String, Object>>) scenario.get("steps");

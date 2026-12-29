@@ -55,7 +55,8 @@ Without signing out, Keycloak sessions pile up on every iteration.
 For a real target, replace the URLs, client and user. Pass passwords through the CSV or `${secret.name}`.
 Screen recording and HAR import can create the sign-in too. Register the Keycloak domain before recording: the sign-in traffic is
 imported, and the form action and redirect targets (including the authorization code) are fetched anew each time. With "Mask passwords
-and credentials" on, the password becomes `${secret.password}`; pass it as an environment variable, or record with it off and move it to the CSV.
+and credentials" on, the password is not saved and becomes the `password` column of the CSV. After importing, enter it on the second
+line of the CSV on the edit screen and save (the value you enter is stored in the scenario).
 
 ## CSV template
 
@@ -84,6 +85,15 @@ After a run, "Save result" saves what is shown (screens with values filled in, w
 container). GET opens the page; form posts are filled in and submitted. Requests with no matching screen operation are shown
 below the screen with their contents and responses. When finished, the result appears on the preview screen and the popup
 closes after 3 seconds. It shares the browser with recording, so they cannot be used at the same time.
+
+## Merging scenarios
+
+Choose two under "Merge scenarios" on the "Scenarios" screen to save a scenario with the second one's steps appended to the first. Both originals are kept.
+
+- Where extracted value or CSV column names clash, `_2` is added to the second one's name and its references are rewritten. A column with the same values in both CSVs is kept once.
+- If the CSVs differ in length, the shorter one repeats from its first row.
+- The target URL is the first one's. If the second targets another host, its paths become URLs (registered domains only).
+- Carry-over candidates are not moved. Delete overlapping steps, such as a second sign-in, on the edit screen.
 
 ## Export and import
 

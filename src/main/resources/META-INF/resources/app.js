@@ -153,7 +153,8 @@ async function scenarios(selected) {
         <label class="check"><input type="checkbox" id="rStatic" checked>画像・CSS・JavaScript・フォントを除く</label>
         <label class="check"><input type="checkbox" id="rMask" checked>パスワードと認証情報を伏せる</label>
         <label class="check"><input type="checkbox" id="rCsrf" checked>CSRF・ログインのトークンと hidden の値を自動で引き継ぐ</label>
-        <div class="actions"><button class="primary" id="recStart">記録を始める</button></div>`}
+        <div class="actions"><button class="primary" id="recStart">記録を始める</button><button id="recBlank">空のシナリオを作る</button></div>
+        <p class="muted">「空のシナリオを作る」は、記録せずに、対象URLを開くステップだけのシナリオを作ります。続きは編集画面で入力します。</p>`}
   </section>
   <div class="cols">
     <section><h2>記録を取り込む</h2>
@@ -175,6 +176,12 @@ async function scenarios(selected) {
     <label for="jf">シナリオの JSON ファイル</label><input id="jf" type="file" accept=".json">
     <label for="ju">対象URL（空欄ならファイルのまま）</label><input id="ju">
     <div class="actions"><button id="jimport">登録する</button></div></section>
+  ${list.length > 1 ? `<section><h2>シナリオを統合する</h2>
+    <p class="muted">1つ目のステップの後ろに2つ目のステップをつないで、新しいシナリオを作ります。元の2つは残ります。値の名前が重なるときは、2つ目の名前の後ろに「_2」を付けます。</p>
+    <label for="m1">1つ目（先に実行する）</label><select id="m1">${list.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
+    <label for="m2">2つ目（後に実行する）</label><select id="m2">${list.map((s, i) => `<option value="${s.id}" ${i === 1 ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+    <label for="mn">統合後のシナリオ名</label><input id="mn">
+    <div class="actions"><button id="merge">統合して保存</button></div></section>` : ''}
   <section class="scenarios"><h2>登録済みシナリオ（${esc(domain)}） <span class="count">${list.length}件</span></h2>${list.length ? table(['名前', '対象', 'ステップ', '操作'], list.map(s => [
       `<strong>${esc(s.name)}</strong>`, `<span class="muted">${esc(s.baseUrl)}</span>`, `<span class="steps">${s.steps.length}</span>`,
       `<span class="ops"><a class="op primary" href="#test/${s.id}">${icon('run')}テスト実行</a><a class="op" href="#preview/${s.id}">${icon('preview')}プレビュー</a><a class="op" href="#" data-export="${s.id}">書き出し</a><a class="op" href="#edit/${s.id}">${icon('edit')}編集</a><a class="op danger" href="#" data-del="${s.id}" aria-label="${esc(s.name)} を削除">${icon('remove')}削除</a></span>`]))
@@ -182,10 +189,26 @@ async function scenarios(selected) {
   ${orphans.length ? `<section><h2>ドメインが未登録のシナリオ</h2><p class="muted">ドメインを登録すると使えるようになります。</p>
     ${table(['名前', '対象'], orphans.map(x => [esc(x.name), esc(x.baseUrl)]))}<div class="actions"><a class="button" href="#domains">ドメインを登録する</a></div></section>` : ''}`;
   $('dm').onchange = () => { location.hash = 'scenarios/' + encodeURIComponent($('dm').value); };
+  if ($('merge')) {
+    $('merge').onclick = guard(async () => {
+      const name = $('mn').value.trim() || [$('m1'), $('m2')].map(s => s.selectedOptions[0].textContent).join(' + ');
+      const saved = await api('/scenarios/merge', {method: 'POST', body: {first: $('m1').value, second: $('m2').value, name}});
+      location.hash = 'edit/' + saved.id;
+    });
+  }
   if ($('recStart')) {
     const command = () => $('rcmd').textContent = 'npx playwright codegen --save-har=order.har ' + $('ru').value.trim();
     $('ru').oninput = command;
     command();
+    // シナリオ名と対象URLだけで作る。URL のパスは最初のステップにして、対象はホストまでにする
+    $('recBlank').onclick = guard(async () => {
+      let url;
+      try { url = new URL($('ru').value.trim()); } catch (e) { throw new Error('対象URLが正しくありません'); }
+      const path = url.pathname + url.search;
+      const saved = await api('/scenarios', {method: 'POST', body: {name: $('rn').value, baseUrl: url.origin, csv: '',
+        steps: [{name: `1 GET ${url.pathname}`, method: 'GET', path, headers: {}, extracts: [], thinkMinMs: 500, thinkMaxMs: 1500}]}});
+      location.hash = 'edit/' + saved.id;
+    });
     $('recStart').onclick = guard(async () => {
       // ポップアップは、クリックの直後に開かないと止められる
       const popup = window.open('', 'gangi-record', 'width=1320,height=940');

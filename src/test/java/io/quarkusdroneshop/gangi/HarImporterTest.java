@@ -9,6 +9,17 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 class HarImporterTest {
+    @Test
+    void passwordsInTheBodyBecomeCsvColumns() {
+        var har = new ObjectMapper().readTree("{\"log\":{\"entries\":[" + entry("POST",
+                "http://localhost:8088/login", 200, header("Content-Type", "application/x-www-form-urlencoded")) + "]}}");
+        ((tools.jackson.databind.node.ObjectNode) har.path("log").path("entries").get(0).path("request"))
+                .putObject("postData").put("text", "username=demo&password=dummy-value&api_key=dummy-value");
+        var result = HarImporter.parse(har, true, true, true);
+        assertEquals("username=demo&password=${password}&api_key=${secret.api_key}", result.steps().get(0).body());
+        assertEquals(java.util.List.of("password"), result.passwords());
+    }
+
     private static String entry(String method, String url, int status, String headers) {
         return """
                 {"request":{"method":"%s","url":"%s","headers":[%s]},"response":{"status":%d,"content":{},"headers":[]}}"""
