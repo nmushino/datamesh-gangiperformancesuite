@@ -1,0 +1,53 @@
+{
+  "format": "gangi-scenario",
+  "version": 1,
+  "name": "Kafka の注文を画面で（ダミー環境）",
+  "baseUrl": "http://localhost:8092",
+  "csv": "item,qty\nA,1\nB,2\n",
+  "steps": [
+    {
+      "headers": {},
+      "body": null,
+      "expectStatus": "200",
+      "expectText": "Kafka の注文アプリ",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "name": "1 GET /",
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "item=${item}&qty=${qty}",
+      "expectStatus": "303",
+      "expectText": "",
+      "extracts": [
+        {
+          "name": "redirect",
+          "type": "header",
+          "expr": "location"
+        }
+      ],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "name": "2 POST /order",
+      "method": "POST",
+      "path": "/order"
+    },
+    {
+      "headers": {},
+      "body": null,
+      "expectStatus": "200",
+      "expectText": "処理されました",
+      "extracts": [],
+      "thinkMinMs": 500,
+      "thinkMaxMs": 1000,
+      "name": "3 GET /order",
+      "method": "GET",
+      "path": "${redirect}"
+    }
+  ]
+}

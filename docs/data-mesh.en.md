@@ -33,6 +33,9 @@ publishes orders to the `orders` topic. Only orders the consumer (`dummy-orders`
    Add `dropPercent=5` to lose 5%. `delayMs=0` restores it.
 3. On "Run test", set the consumer lag URL to `http://localhost:8092/metrics` and run.
 
+To try screen operations too, use [examples/kafka-orders-screen.json](../examples/kafka-orders-screen.json). It orders through a form and moves to a
+result page, so "Run on screen" shows the input and button press, and display time can be measured.
+
 The report shows the lag over time and the time from sending until the data can be read (arrival).
 
 ## Data arrival check (data product SLO)

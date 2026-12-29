@@ -1,5 +1,6 @@
 package demo;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +31,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -118,12 +120,48 @@ public class Orders {
         if (producer == null) {
             return Response.status(503).build();
         }
+        return Response.status(201).entity(Map.of("orderId", send(order.item(), order.qty()))).build();
+    }
+
+    private String send(String name, Integer count) {
         var id = UUID.randomUUID().toString();
-        var item = order.item() == null ? "A" : order.item().replaceAll("[^A-Za-z0-9_-]", "");
-        int qty = order.qty() == null ? 1 : order.qty();
+        var item = name == null ? "A" : name.replaceAll("[^A-Za-z0-9_-]", "");
+        int qty = count == null ? 1 : count;
         producer.send(new ProducerRecord<>(TOPIC, id,
                 "{\"orderId\":\"" + id + "\",\"item\":\"" + item + "\",\"qty\":" + qty + ",\"status\":\"ready\"}"));
-        return Response.status(201).entity(Map.of("orderId", id)).build();
+        return id;
+    }
+
+    /** 画面のフォームからの注文。結果のページに移る。 */
+    @POST
+    @Path("order")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    public Response submit(@FormParam("item") String item, @FormParam("qty") Integer qty) {
+        if (producer == null) {
+            return Response.status(503).build();
+        }
+        return Response.seeOther(URI.create("/order?id=" + send(item, qty))).build();
+    }
+
+    /** 注文の結果。処理されるまで、最大5秒待つ。 */
+    @GET
+    @Path("order")
+    @Produces("text/html;charset=UTF-8")
+    public String result(@QueryParam("id") String id) throws InterruptedException {
+        var key = id == null ? "" : id.replaceAll("[^A-Za-z0-9-]", "");
+        for (int i = 0; i < 50 && !done.containsKey(key); i++) {
+            Thread.sleep(100);
+        }
+        var order = done.get(key);
+        return """
+                <!doctype html><html lang="ja"><meta charset="utf-8"><title>注文の結果</title>
+                <body style="font-family:sans-serif;max-width:640px;margin:40px auto;line-height:1.7">
+                <h1>注文の結果</h1>
+                <p>注文番号 <code>%s</code></p>
+                <p><strong>%s</strong></p>
+                <pre style="background:#f2f4f7;padding:12px;white-space:pre-wrap">%s</pre>
+                <p><a href="/">注文の画面に戻る</a></p></body></html>
+                """.formatted(key, order == null ? "まだ処理されていません" : "処理されました", order == null ? "" : order);
     }
 
     @GET
@@ -144,10 +182,15 @@ public class Orders {
                 <h1>Kafka の注文アプリ（試験用）</h1>
                 <p>受けた注文を Kafka の <code>orders</code> トピックに流し、処理した注文だけを読めるようにします。</p>
                 <p>いまの設定：1件の処理 %d ミリ秒、欠落 %s%%、処理した注文 %d件</p>
-                <h2>注文して確かめる</h2>
+                <h2>画面で注文する</h2>
+                <form method="post" action="/order">
+                <label>品目 <select name="item"><option>A</option><option>B</option></select></label>
+                <label>数量 <input name="qty" type="number" min="1" value="1" style="width:5em"></label>
+                <button>注文する</button></form>
+                <h2>API を呼んで確かめる</h2>
                 <p><label>品目 <select id="item"><option>A</option><option>B</option></select></label>
                 <label>数量 <input id="qty" type="number" min="1" value="1" style="width:5em"></label>
-                <button id="order">注文する</button></p>
+                <button id="order">API で注文する</button></p>
                 <p><label>注文番号 <input id="id" style="width:22em"></label> <button id="find">処理結果を見る</button></p>
                 <pre id="out" role="status" style="background:#f2f4f7;padding:12px;white-space:pre-wrap"></pre>
                 <script>
