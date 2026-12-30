@@ -121,6 +121,13 @@ public class SettingsResource {
         if (features.allLeaveSeconds() < 4 || features.allLeaveSeconds() > 600) {
             throw new IllegalArgumentException("全員が離れる時間は4〜600秒で指定してください");
         }
+        if (!"public".equals(features.lossTarget()) && !"internal".equals(features.lossTarget())) {
+            throw new IllegalArgumentException("試算の対象は、一般向けか社内を選んでください");
+        }
+        if (outOfRange(features.operationsPerHour()) || outOfRange(features.hourlyCost())
+                || !(features.baseSeconds() >= 0 && features.baseSeconds() <= 600)) {
+            throw new IllegalArgumentException("操作回数と人件費は1〜1億、基準の時間は0〜600秒で指定してください");
+        }
         store.put("features", "default", features);
     }
 

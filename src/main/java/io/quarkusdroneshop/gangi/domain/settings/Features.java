@@ -10,11 +10,14 @@ import java.util.List;
  * renderGapMillis は、応答の受信から表示の完了までがこの時間以上なら赤文字にする。どちらも合否には使わない。
  * maxUsers は、テストで指定できる最大ユーザー数の上限。null なら起動時の設定（gangi.max-users）。
  * allLeaveSeconds は、離脱の試算の「厳しめ」で全員が離れるとする秒数（調査の値ではない仮定）。
+ * lossTarget は機会損失の試算の対象。public は離脱、internal は待ち時間の人件費で試算する。
+ * operationsPerHour、hourlyCost（円）、baseSeconds は internal で使う。
  * midIncreases は、離脱の試算の「中」で使う増加率（%）。順に 3、5、6、7、10秒の値。
  */
 public record Features(Boolean dataMesh, Integer missPercent, Integer renderGapMillis, Integer maxUsers,
         Integer bouncePercent, Integer visitorsPerHour, Double buyPercent, Integer orderAmount, Boolean lossEstimate,
-        List<Double> midIncreases, Integer allLeaveSeconds) {
+        List<Double> midIncreases, Integer allLeaveSeconds,
+        String lossTarget, Integer operationsPerHour, Integer hourlyCost, Double baseSeconds) {
     /** 公開調査の値。7秒以外は二次情報（docs/abandonment-research.md）。 */
     public static final List<Double> DEFAULT_MID_INCREASES = List.of(32.0, 90.0, 106.0, 113.0, 123.0);
 
@@ -26,6 +29,8 @@ public record Features(Boolean dataMesh, Integer missPercent, Integer renderGapM
         bouncePercent = bouncePercent == null ? 30 : bouncePercent;
         lossEstimate = lossEstimate == null || lossEstimate;
         allLeaveSeconds = allLeaveSeconds == null ? 20 : allLeaveSeconds;
+        lossTarget = lossTarget == null ? "public" : lossTarget;
+        baseSeconds = baseSeconds == null ? 1.0 : baseSeconds;
         midIncreases = midIncreases == null ? DEFAULT_MID_INCREASES : filled(midIncreases);
     }
 

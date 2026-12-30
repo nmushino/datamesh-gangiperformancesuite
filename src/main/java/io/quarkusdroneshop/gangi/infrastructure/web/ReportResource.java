@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import io.quarkusdroneshop.gangi.domain.report.Abandonment;
+import io.quarkusdroneshop.gangi.domain.report.WaitingCost;
 import io.quarkusdroneshop.gangi.domain.report.History;
 import io.quarkusdroneshop.gangi.domain.report.Report;
 import io.quarkusdroneshop.gangi.infrastructure.external.Catalog;
@@ -69,6 +70,13 @@ public class ReportResource {
     @Path("/reports/{id}/abandonment")
     public Abandonment.Result abandonment(@PathParam("id") String id) {
         return Abandonment.of(library.find(id), library.features());
+    }
+
+    /** 社内システム向けの、待ち時間による損失の試算。 */
+    @GET
+    @Path("/reports/{id}/waiting-cost")
+    public WaitingCost.Result waitingCost(@PathParam("id") String id) {
+        return WaitingCost.of(library.find(id), library.features());
     }
 
     @GET

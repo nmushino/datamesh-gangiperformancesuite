@@ -58,15 +58,9 @@ public final class Abandonment {
                         t -> base * (1 + increase(features.midIncreases(), t))),
                 new Curve("high", Double.MAX_VALUE, t -> high(base, t, features.allLeaveSeconds())));
         var rows = new ArrayList<Row>();
-        for (var s : report.stages()) {
-            // 1件も返っていないレベルは、時間が分からない
-            if (s.requests() == 0 || s.unanswered() != null && s.unanswered() >= s.requests()) {
-                continue;
-            }
-            boolean display = Boolean.TRUE.equals(s.displayJudged()) && s.displayMs() != null;
-            double seconds = (display ? s.displayMs() : s.avgMs()) / 1000;
-            var cases = curves.stream().map(c -> estimate(c, seconds, features)).toList();
-            rows.add(new Row(s.users(), s.phase(), round(seconds, 1000), display, cases));
+        for (var level : LevelTime.of(report)) {
+            var cases = curves.stream().map(c -> estimate(c, level.seconds(), features)).toList();
+            rows.add(new Row(level.users(), level.phase(), round(level.seconds(), 1000), level.display(), cases));
         }
         return new Result(features.bouncePercent(), features.visitorsPerHour(), features.buyPercent(),
                 features.orderAmount(),

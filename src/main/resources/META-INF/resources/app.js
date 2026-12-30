@@ -1085,8 +1085,10 @@ async function settings() {
     <p class="muted">テスト実行で指定できる最大ユーザー数を決めます。上げても、負荷生成の Pod 1つでその人数を出せるとは限りません。レポートの「負荷をかける側の最大CPU」が80%を超えないことを確かめてください。</p>
     <div class="grid"><div><label for="maxUsers">最大ユーザー数の上限（人）</label><input id="maxUsers" type="number" min="1" max="100000" value="${window.gangiFeatures.maxUsers}"></div></div>
     <div class="actions"><button type="button" class="primary" id="limitSave">保存</button><span id="limitSaved" class="muted" role="status"></span></div></section>
-  <section><h2>離脱の試算の前提</h2>
-    <label class="check"><input type="checkbox" id="lossOn" ${window.gangiFeatures.lossEstimate ? 'checked' : ''}>レポートに離脱と機会損失の試算を表示する</label>
+  <section><h2>機会損失の試算の前提</h2>
+    <label class="check"><input type="checkbox" id="lossOn" ${window.gangiFeatures.lossEstimate ? 'checked' : ''}>レポートに機会損失の試算を表示する</label>
+    <label for="lossTarget">対象のシステム</label><select id="lossTarget" style="max-width:480px"><option value="public">一般向け（離脱で試算）</option><option value="internal" ${window.gangiFeatures.lossTarget === 'internal' ? 'selected' : ''}>社内（待ち時間の人件費で試算）</option></select>
+    <div id="lossPublic" ${window.gangiFeatures.lossTarget === 'internal' ? 'hidden' : ''}>
     <p class="muted">応答の遅さによる機会損失を、レポートで試算します。損失額には、訪問数、購入率、注文単価の3つが必要です。空欄なら離脱率だけを出します。保存済みのレポートにも適用します。</p>
     <div class="grid"><div><label for="bounce">速いときの離脱率（%）</label><input id="bounce" type="number" min="1" max="99" value="${window.gangiFeatures.bouncePercent}"></div>
       <div><label for="visitors">1時間の訪問数（人）</label><input id="visitors" type="number" min="1" value="${window.gangiFeatures.visitorsPerHour ?? ''}"></div>
@@ -1100,8 +1102,17 @@ async function settings() {
     <h3>「厳しめ」の仮定</h3>
     <p class="muted">3秒までは Akamai の調査の値です。その先は、ここで指定する時間に全員が離れるとして、直線で結びます。調査の根拠はない仮定です。空欄にすると20秒に戻ります。</p>
     <div class="grid"><div><label for="allLeave">全員が離れる時間（秒）</label><input id="allLeave" type="number" min="4" max="600" value="${window.gangiFeatures.allLeaveSeconds}"></div></div>
+    </div>
+    <div id="lossInternal" ${window.gangiFeatures.lossTarget === 'internal' ? '' : 'hidden'}>
+    <p class="muted">基準の時間を超えた待ち時間の人件費を、レポートで試算します。待ち時間はすべて仕事が止まるとみなすので、上限に近い値です。保存済みのレポートにも適用します。</p>
+    <div class="grid"><div><label for="ops">1時間の操作回数</label><input id="ops" type="number" min="1" value="${window.gangiFeatures.operationsPerHour ?? ''}"></div>
+      <div><label for="cost">1時間あたりの人件費（円）</label><input id="cost" type="number" min="1" value="${window.gangiFeatures.hourlyCost ?? ''}"></div>
+      <div><label for="baseSec">基準の時間（秒）</label><input id="baseSec" type="number" min="0" max="600" step="0.1" value="${window.gangiFeatures.baseSeconds}"></div></div>
+    ${reportList.length ? `<label for="opsFrom">操作回数を過去の負荷レポートから入れる</label><select id="opsFrom" style="max-width:480px"><option value="">使わない（手で入力する）</option>${reportList.map(x => `<option value="${esc(x.id)}">${esc(new Date(x.startedAt).toLocaleString('ja-JP'))}　${esc(x.title || x.scenarioName)}</option>`).join('')}</select>
+    <p class="muted" id="opsNote" role="status">リクエスト1件を1回の操作とみなし、テスト全体の平均を1時間あたりにします。負荷テストの値で、実際の操作回数ではありません。</p>` : ''}
+    </div>
     <div class="actions"><button type="button" class="primary" id="lossSave">保存</button><span id="lossSaved" class="muted" role="status"></span></div>
-    <details style="margin-top:20px"><summary>値を決めるときの参考</summary>
+    <details id="lossRef" style="margin-top:20px" ${window.gangiFeatures.lossTarget === 'internal' ? 'hidden' : ''}><summary>値を決めるときの参考</summary>
       <h3>自社の値の調べ方（あれば最優先）</h3>
       ${table(['項目', '調べ方'], [
         ['速いときの離脱率', 'アクセス解析で、読み込みが速い（目安は2秒未満）訪問の直帰率を見ます。分からなければ 30% のままにします（仮の値です）。'],
@@ -1185,9 +1196,29 @@ async function settings() {
     $('visitors').value = visitors;
     $('visitorsNote').textContent = '訪問数を入れました。「保存」を押すと反映します。';
   });
+  $('lossTarget').onchange = () => {
+    const internal = $('lossTarget').value === 'internal';
+    $('lossInternal').hidden = !internal;
+    $('lossPublic').hidden = $('lossRef').hidden = internal;
+  };
+  if ($('opsFrom')) $('opsFrom').onchange = guard(async () => {
+    const id = $('opsFrom').value;
+    if (!id) return;
+    const r = await api(`/reports/${id}`);
+    const requests = r.stages.reduce((sum, x) => sum + x.requests, 0);
+    const ops = r.durationSeconds > 0 ? Math.round(requests * 3600 / r.durationSeconds) : 0;
+    if (!ops) {
+      $('opsNote').textContent = 'このレポートには、リクエストの記録がありません。';
+      return;
+    }
+    $('ops').value = ops;
+    $('opsNote').textContent = '操作回数を入れました。「保存」を押すと反映します。';
+  });
   $('lossSave').onclick = guard(async () => {
     const value = id => $(id).value.trim() === '' ? null : Number($(id).value);
-    await saveFeatures({bouncePercent: value('bounce'), visitorsPerHour: value('visitors'), buyPercent: value('buyPct'), orderAmount: value('amount'), midIncreases: [0, 1, 2, 3, 4].map(i => value('inc' + i)), allLeaveSeconds: value('allLeave')});
+    await saveFeatures({bouncePercent: value('bounce'), visitorsPerHour: value('visitors'), buyPercent: value('buyPct'), orderAmount: value('amount'), midIncreases: [0, 1, 2, 3, 4].map(i => value('inc' + i)), allLeaveSeconds: value('allLeave'),
+      lossTarget: $('lossTarget').value, operationsPerHour: value('ops'), hourlyCost: value('cost'), baseSeconds: value('baseSec')});
+    $('baseSec').value = window.gangiFeatures.baseSeconds;
     $('allLeave').value = window.gangiFeatures.allLeaveSeconds;
     // 空欄は初期値になるので、保存された値を入れ直す
     window.gangiFeatures.midIncreases.forEach((v, i) => { $('inc' + i).value = v; });
@@ -1907,9 +1938,33 @@ function aiHtml(review) {
     <p class="muted">${esc(review.model)}　${esc(new Date(review.createdAt).toLocaleString('ja-JP'))}。AI の回答には誤りがありえます。数値はレポートで確かめてください。</p>`;
 }
 
+/* 社内システム向け。基準を超える待ち時間の人件費 */
+async function waitingCostPanel(r) {
+  const a = await api(`/reports/${r.id}/waiting-cost`);
+  const pane = view.querySelector('[data-pane="loss"]');
+  if (!pane) return;
+  if (!a.rows.length) {
+    pane.innerHTML = '<section><p class="muted">応答のあった負荷レベルがないため、試算できません。</p></section>';
+    return;
+  }
+  const spike = r.config.mode === 'spike';
+  const cell = x => x.lostHours == null ? '<span class="muted">操作回数が未入力</span>'
+    : x.lostAmount == null ? `${x.lostHours}時間`
+    : `<strong>${num(x.lostAmount)}円</strong><div class="muted">失う時間 ${x.lostHours}時間</div>`;
+  const lossTable = rows => table([...(spike ? ['区分'] : []), 'ユーザー', '使った時間', '損失（1時間あたり）'], rows.map(x => [...(spike ? [esc(x.phase)] : []), x.users + '人',
+    `${x.seconds}秒<div class="muted">${x.display ? '画面の表示時間' : '平均応答時間'}</div>`, cell(x)]));
+  const slowest = a.rows.reduce((worst, x) => x.seconds > worst.seconds ? x : worst);
+  pane.innerHTML = `<section id="abandonment"><h2>待ち時間による機会損失の試算（1時間あたり）</h2>
+    <p class="muted">基準の ${a.baseSeconds}秒を超えた待ち時間は、すべて仕事が止まるとみなした試算です。上限に近い値で、実測ではありません。</p>
+    <h3>一番遅かった負荷レベル</h3>${lossTable([slowest])}
+    ${a.rows.length > 1 ? `<details><summary>すべての負荷レベル（${a.rows.length}件）</summary>${lossTable(a.rows)}</details>` : ''}
+    <p class="muted">前提は<a href="#settings">設定</a>で変えられます。</p></section>`;
+}
+
 /* 応答の遅さによる離脱の試算。前提は設定画面で変える */
 async function abandonmentPanel(r) {
   if (!window.gangiFeatures.lossEstimate) return;
+  if (window.gangiFeatures.lossTarget === 'internal') return waitingCostPanel(r);
   const a = await api(`/reports/${r.id}/abandonment`);
   const pane = view.querySelector('[data-pane="loss"]');
   if (!pane) return;
