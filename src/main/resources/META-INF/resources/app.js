@@ -1093,7 +1093,7 @@ async function settings() {
       <div><label for="buyPct">速いときの購入率（%）</label><input id="buyPct" type="number" min="0.01" max="100" step="0.01" value="${window.gangiFeatures.buyPercent ?? ''}"></div>
       <div><label for="amount">注文単価（円）</label><input id="amount" type="number" min="1" value="${window.gangiFeatures.orderAmount ?? ''}"></div></div>
     <div class="actions"><button type="button" class="primary" id="lossSave">保存</button><span id="lossSaved" class="muted" role="status"></span></div>
-    <details><summary>値を決めるときの参考</summary>
+    <details style="margin-top:20px"><summary>値を決めるときの参考</summary>
       <h3>自社の値の調べ方（あれば最優先）</h3>
       ${table(['項目', '調べ方'], [
         ['速いときの離脱率', 'アクセス解析で、読み込みが速い（目安は2秒未満）訪問の直帰率を見ます。分からなければ 30% のままにします（仮の値です）。'],
