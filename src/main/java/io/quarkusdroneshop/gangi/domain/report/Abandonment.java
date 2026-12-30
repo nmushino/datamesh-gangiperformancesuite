@@ -31,8 +31,6 @@ public final class Abandonment {
     public static Result of(Report report, Features features) {
         double base = features.bouncePercent();
         var curves = List.of(
-                // 動画の調査: 2秒を超えた1秒ごとに 5.8 ポイント。10秒までとしたのは当方の判断
-                new Curve("low", 10, t -> base + 5.8 * Math.max(0, t - 2)),
                 // Google 2017: 1秒から7秒で、直帰の確率が 113% 増える。途中は直線
                 new Curve("mid", 7, t -> base * (1 + 1.13 * Math.max(0, t - 1) / 6)),
                 // Akamai 2017: 2秒の遅れで、直帰率が 103% 増える。1秒からの遅れとみなす

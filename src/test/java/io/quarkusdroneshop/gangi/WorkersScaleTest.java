@@ -20,7 +20,7 @@ import io.quarkus.test.junit.TestProfile;
 import io.restassured.http.ContentType;
 import org.junit.jupiter.api.Test;
 
-/** 設定画面からの、負荷生成役の台数の確認と変更。クラスタの API は模擬する。 */
+/** 設定画面からの、負荷エージェントの台数の確認と変更。クラスタの API は模擬する。 */
 @QuarkusTest
 @TestProfile(WorkersScaleTest.Cluster.class)
 class WorkersScaleTest {

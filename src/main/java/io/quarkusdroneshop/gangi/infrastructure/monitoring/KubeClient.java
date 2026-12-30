@@ -34,7 +34,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Kubernetes API のクライアント。接続先は設定にあるクラスタだけ（画面からURLは指定できない）。
- * 書き込むのは、このクラスタの負荷生成役の台数（{@link #scale}）だけ。
+ * 書き込むのは、このクラスタの負荷エージェントの台数（{@link #scale}）だけ。
  * 別クラスタは画面で登録するか、clusters-dir の &lt;名前&gt;.url / .token / .ca.crt で追加する。
  */
 @ApplicationScoped

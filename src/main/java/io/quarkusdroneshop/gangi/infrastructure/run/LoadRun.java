@@ -453,7 +453,7 @@ public class LoadRun {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        // 停止の処理（負荷生成役の最後の結果の取り込み）が終わるのを待ってから、区間を読む
+        // 停止の処理（負荷エージェントの最後の結果の取り込み）が終わるのを待ってから、区間を読む
         List<Segment> done;
         synchronized (this) {
             done = load.lost() == null ? List.copyOf(tally.segments()) : List.of();
@@ -468,7 +468,7 @@ public class LoadRun {
         List<ProductStat> arrived = List.of();
         try {
             load.awaitChecks();
-            // 負荷生成役が欠けた場合は、一部だけの到達の結果を出さない
+            // 負荷エージェントが欠けた場合は、一部だけの到達の結果を出さない
             arrived = load.lost() == null ? arrivals.finish() : List.of();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

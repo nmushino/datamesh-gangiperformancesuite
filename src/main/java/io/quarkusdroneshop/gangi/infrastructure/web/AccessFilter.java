@@ -12,7 +12,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 /**
  * パスワードを設定すると Basic 認証。更新系は画面からの呼び出しだけを受け付ける。
- * 負荷生成役 (gangi.role=worker) は、共有のトークンを持つ司令役の呼び出しとヘルスチェックだけを受け付ける。
+ * 負荷エージェント (gangi.role=worker) は、共有のトークンを持つ司令役の呼び出しとヘルスチェックだけを受け付ける。
  */
 @ApplicationScoped
 public class AccessFilter {

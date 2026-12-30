@@ -1080,7 +1080,7 @@ async function settings() {
       ${ai.canSaveKey ? `<div><label for="aiKey">API キー</label><input id="aiKey" type="password" autocomplete="new-password" placeholder="${ai.keySaved ? '登録済み（変えるときだけ入力）' : ''}"></div>` : ''}</div>
     <p class="muted" id="aiNote"></p>
     <div class="actions"><button type="button" id="aiCheck">接続を確認</button><button type="button" class="primary" id="aiSave">保存</button><span id="aiFound" class="muted" role="status"></span></div></section>
-  <section><h2>負荷生成役</h2><div id="workers"><p class="muted">読み込み中です。</p></div></section>
+  <section><h2>負荷エージェントの追加</h2><div id="workers"><p class="muted">読み込み中です。</p></div></section>
   <section><h2>テストの上限</h2>
     <p class="muted">テスト実行で指定できる最大ユーザー数を決めます。上げても、負荷生成の Pod 1つでその人数を出せるとは限りません。レポートの「負荷をかける側の最大CPU」が80%を超えないことを確かめてください。</p>
     <div class="grid"><div><label for="maxUsers">最大ユーザー数の上限（人）</label><input id="maxUsers" type="number" min="1" max="100000" value="${window.gangiFeatures.maxUsers}"></div></div>
@@ -1092,6 +1092,8 @@ async function settings() {
       <div><label for="visitors">1時間の訪問数（人）</label><input id="visitors" type="number" min="1" value="${window.gangiFeatures.visitorsPerHour ?? ''}"></div>
       <div><label for="buyPct">速いときの購入率（%）</label><input id="buyPct" type="number" min="0.01" max="100" step="0.01" value="${window.gangiFeatures.buyPercent ?? ''}"></div>
       <div><label for="amount">注文単価（円）</label><input id="amount" type="number" min="1" value="${window.gangiFeatures.orderAmount ?? ''}"></div></div>
+    ${reportList.length ? `<label for="visitorsFrom">訪問数を過去の負荷レポートから入れる</label><select id="visitorsFrom" style="max-width:480px"><option value="">使わない（手で入力する）</option>${reportList.map(x => `<option value="${esc(x.id)}">${esc(new Date(x.startedAt).toLocaleString('ja-JP'))}　${esc(x.title || x.scenarioName)}</option>`).join('')}</select>
+    <p class="muted" id="visitorsNote" role="status">シナリオ1回を1回の訪問とみなし、テスト全体の平均を1時間あたりにします。負荷テストの値で、実際の訪問数ではありません。</p>` : ''}
     <div class="actions"><button type="button" class="primary" id="lossSave">保存</button><span id="lossSaved" class="muted" role="status"></span></div>
     <details style="margin-top:20px"><summary>値を決めるときの参考</summary>
       <h3>自社の値の調べ方（あれば最優先）</h3>
@@ -1102,7 +1104,6 @@ async function settings() {
         ['注文単価（円）', '売上データの、1件あたりの平均金額です。']])}
       <h3>応答の遅さと離脱の公開調査</h3>
       ${table(['調査', '内容', '対象'], [
-        ['https://groups.cs.umass.edu/ramesh/wp-content/uploads/sites/3/2019/12/Video-stream-quality-impacts-viewer-behavior-inferring-causality-using-quasi-experimental-designs.pdf', 'Krishnan, Sitaraman (2013)', '2秒を超えると、1秒ごとに離脱率が約5.8%増える', '動画の再生開始'],
         ['https://www.thinkwithgoogle.com/_qs/documents/57/mobile-page-speed-new-industry-benchmarks.pdf', 'Google (2017)', '読み込みが1秒から7秒になると、直帰する確率が113%増える。3秒を超えると53%が離れる', 'モバイル'],
         ['https://www.retailtouchpoints.com/news/milliseconds-matter-a-0-1-second-delay-can-hurt-conversions-7/18145/', 'Akamai (2017、紹介記事)', '2秒の遅れで直帰率が103%増える。100msの遅れで購入率が最大7%下がる', '大手の通販サイト'],
         ['https://web.dev/case-studies/milliseconds-make-millions', 'Google / Deloitte', '0.1秒速くなると、通販の購入率が8.4%上がる', 'モバイルの37ブランド']]
@@ -1133,11 +1134,11 @@ async function settings() {
   const showWorkers = (w, note) => {
     if (!$('workers')) return;
     if (!w.enabled) {
-      $('workers').innerHTML = '<p class="muted">負荷生成役は使っていません。負荷は、このアプリの Pod が出します。増やす手順はドキュメントの「負荷生成役を使う」を見てください。</p>';
+      $('workers').innerHTML = '<p class="muted">負荷エージェントは使っていません。負荷は、このアプリの Pod が出します。増やす手順はドキュメントの「負荷エージェントを使う」を見てください。</p>';
       return;
     }
     if (w.replicas == null) {
-      $('workers').innerHTML = `<p class="muted">負荷生成役を使う設定です。台数を読めません: ${esc(w.message)}</p>`;
+      $('workers').innerHTML = `<p class="muted">負荷エージェントを使う設定です。台数を読めません: ${esc(w.message)}</p>`;
       return;
     }
     $('workers').innerHTML = `<p class="muted">負荷を出す Pod の台数を変えます。準備のできた Pod を、テストの開始時にすべて使います。テストの実行中は変えられません。</p>
@@ -1163,6 +1164,19 @@ async function settings() {
   $('lossOn').onchange = guard(async () => {
     await saveFeatures({lossEstimate: $('lossOn').checked});
     $('lossSaved').textContent = '保存しました。';
+  });
+  if ($('visitorsFrom')) $('visitorsFrom').onchange = guard(async () => {
+    const id = $('visitorsFrom').value;
+    if (!id) return;
+    const r = await api(`/reports/${id}`);
+    const runs = r.scenarios.reduce((sum, x) => sum + x.runs, 0);
+    const visitors = r.durationSeconds > 0 ? Math.round(runs * 3600 / r.durationSeconds) : 0;
+    if (!visitors) {
+      $('visitorsNote').textContent = 'このレポートには、シナリオの実行回数の記録がありません。';
+      return;
+    }
+    $('visitors').value = visitors;
+    $('visitorsNote').textContent = '訪問数を入れました。「保存」を押すと反映します。';
   });
   $('lossSave').onclick = guard(async () => {
     const value = id => $(id).value.trim() === '' ? null : Number($(id).value);
@@ -1899,7 +1913,7 @@ async function abandonmentPanel(r) {
   const cell = c => c.percent == null ? '<span class="muted">根拠なし</span>'
     : amounts ? `<strong>${num(c.lostAmount)}円</strong><div class="muted">離脱率 ${c.percent}%</div><div class="muted">失う注文 ${num(c.lostOrders)}件</div>`
     : `${c.percent}%` + (orders ? `<div class="muted">失う注文 ${num(c.lostOrders)}件</div>` : '');
-  const lossTable = rows => table([...(spike ? ['区分'] : []), 'ユーザー', '使った時間', '控えめ', '中', '厳しめ'], rows.map(x => [...(spike ? [esc(x.phase)] : []), x.users + '人',
+  const lossTable = rows => table([...(spike ? ['区分'] : []), 'ユーザー', '使った時間', '中', '厳しめ'], rows.map(x => [...(spike ? [esc(x.phase)] : []), x.users + '人',
     `${x.seconds}秒<div class="muted">${x.display ? '画面の表示時間' : '平均応答時間'}</div>`, ...x.cases.map(cell)]));
   const slowest = a.rows.reduce((worst, x) => x.seconds > worst.seconds ? x : worst);
   pane.innerHTML = `<section id="abandonment"><h2>${amounts ? '遅さによる売上損失の試算（1時間あたり）' : '遅さによる離脱の試算'}</h2>
@@ -1907,7 +1921,7 @@ async function abandonmentPanel(r) {
     <h3>一番遅かった負荷レベル</h3>${lossTable([slowest])}
     ${a.rows.length > 1 ? `<details><summary>すべての負荷レベル（${a.rows.length}件）</summary>${lossTable(a.rows)}</details>` : ''}
     <p class="muted">速いときの離脱率を ${a.bouncePercent}% としています。${orders ? '失う注文と金額は、1時間あたりの値です。' : ''}${amounts ? '' : '売上の損失額は、1時間の訪問数、購入率、注文単価を入力すると出ます。'}前提は<a href="#settings">設定</a>で変えられます。</p>
-    <p class="muted">控えめは動画の調査（10秒まで）、中は Google の調査（7秒まで）、厳しめは Akamai の調査（3秒まで）が元です。範囲を超える時間は計算しません。</p></section>`;
+    <p class="muted">中は Google の調査（7秒まで）、厳しめは Akamai の調査（3秒まで）が元です。範囲を超える時間は計算しません。</p></section>`;
 }
 
 /* 過去の似たテストとの傾向。AI を使わなくても表示する */

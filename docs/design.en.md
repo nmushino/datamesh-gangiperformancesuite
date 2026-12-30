@@ -23,7 +23,7 @@ quarkusdroneshop-counter).
 | `infrastructure.persistence` | Saving to JSON files |
 | `infrastructure.interchange` | HAR import, report export |
 
-### Controller and load workers
+### Controller and load agents
 
 To generate load from several Pods, the same application runs in two roles (`GANGI_ROLE`).
 

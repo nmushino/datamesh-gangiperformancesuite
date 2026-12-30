@@ -13,7 +13,7 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import org.junit.jupiter.api.Test;
 
-/** 負荷生成役。司令役の呼び出しだけを受け付け、指示された人数で負荷を出して結果を返す。 */
+/** 負荷エージェント。司令役の呼び出しだけを受け付け、指示された人数で負荷を出して結果を返す。 */
 @QuarkusTest
 @TestProfile(WorkerTest.Worker.class)
 class WorkerTest {

@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
-/** 負荷生成役ごとの集計を足しても、1か所で集めた場合と同じになること。 */
+/** 負荷エージェントごとの集計を足しても、1か所で集めた場合と同じになること。 */
 class StatsMergeTest {
 
     @Test

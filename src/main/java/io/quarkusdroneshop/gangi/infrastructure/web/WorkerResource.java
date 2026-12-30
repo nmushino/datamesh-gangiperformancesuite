@@ -7,7 +7,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 
-/** 負荷生成役の受け口。役割とトークンは {@link AccessFilter} で確かめる。 */
+/** 負荷エージェントの受け口。役割とトークンは {@link AccessFilter} で確かめる。 */
 @Path("/worker/run")
 public class WorkerResource {
     @Inject

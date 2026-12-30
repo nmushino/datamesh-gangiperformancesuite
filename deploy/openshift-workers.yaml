@@ -1,4 +1,4 @@
-# 負荷を複数の Pod で出す場合だけ適用する。手順は docs/setup.md の「負荷生成役を使う」を参照。
+# 負荷を複数の Pod で出す場合だけ適用する。手順は docs/setup.md の「負荷エージェントを使う」を参照。
 # 先に Secret gangi-worker（GANGI_WORKER_TOKEN）を作ること。適用した後は、oc rollout restart deployment/gangi
 apiVersion: v1
 kind: ConfigMap
@@ -109,7 +109,7 @@ subjects:
   - kind: ServiceAccount
     name: gangi
 ---
-# 負荷生成役には、司令役の Pod からだけ接続できる
+# 負荷エージェントには、司令役の Pod からだけ接続できる
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

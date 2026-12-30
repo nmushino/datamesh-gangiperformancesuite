@@ -17,7 +17,7 @@ import io.quarkusdroneshop.gangi.infrastructure.http.ScenarioClient;
 
 /**
  * 仮想ユーザーの結果を、区間と全体の集計に入れる。
- * 負荷生成役では {@link #drain} で取り出して司令役に送り、司令役は {@link #merge} で足し合わせる。
+ * 負荷エージェントでは {@link #drain} で取り出して司令役に送り、司令役は {@link #merge} で足し合わせる。
  */
 final class Tally implements LoadGenerator.Results {
 

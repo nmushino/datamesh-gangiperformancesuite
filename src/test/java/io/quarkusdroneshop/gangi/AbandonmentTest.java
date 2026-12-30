@@ -42,10 +42,10 @@ class AbandonmentTest {
         var result = Abandonment.of(report(stage(10, 1000, null, null), stage(20, 3000, null, null),
                 stage(30, 7000, null, null), stage(40, 11_000, null, null)),
                 new Features(null, null, null, null, null, null, null, null, null));
-        assertEquals(List.of(30.0, 30.0, 30.0), percents(result.rows().get(0)));
-        assertEquals(List.of(35.8, 41.3, 60.9), percents(result.rows().get(1)));
-        assertEquals(Arrays.asList(59.0, 63.9, null), percents(result.rows().get(2)));
-        assertEquals(Arrays.asList(null, null, null), percents(result.rows().get(3)));
+        assertEquals(List.of(30.0, 30.0), percents(result.rows().get(0)));
+        assertEquals(List.of(41.3, 60.9), percents(result.rows().get(1)));
+        assertEquals(Arrays.asList(63.9, null), percents(result.rows().get(2)));
+        assertEquals(Arrays.asList(null, null), percents(result.rows().get(3)));
         assertNull(result.rows().get(1).cases().get(0).lostOrders());
     }
 
@@ -56,8 +56,8 @@ class AbandonmentTest {
         var shown = result.rows().get(0);
         assertEquals(true, shown.display());
         // 1000人 × 10% ×（41.3 − 30）÷ 70
-        assertEquals(16.1, shown.cases().get(1).lostOrders());
-        assertEquals(8071.0, shown.cases().get(1).lostAmount());
+        assertEquals(16.1, shown.cases().get(0).lostOrders());
+        assertEquals(8071.0, shown.cases().get(0).lostAmount());
         // 回数が足りない表示時間は使わない
         assertEquals(3.0, result.rows().get(1).seconds());
     }

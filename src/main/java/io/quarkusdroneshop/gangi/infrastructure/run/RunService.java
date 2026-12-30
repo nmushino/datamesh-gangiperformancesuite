@@ -50,7 +50,7 @@ public class RunService {
     @ConfigProperty(name = "gangi.max-users")
     int maxUsers;
 
-    /** 負荷生成役の URL。指定があれば、負荷はそちらで出す。 */
+    /** 負荷エージェントの URL。指定があれば、負荷はそちらで出す。 */
     @ConfigProperty(name = "gangi.workers")
     java.util.Optional<List<String>> workerUrls;
 
@@ -146,7 +146,7 @@ public class RunService {
         return run;
     }
 
-    /** 負荷生成役を使わないなら null。 */
+    /** 負荷エージェントを使わないなら null。 */
     private RemoteLoad.Workers workers() {
         var urls = workerUrls.orElse(List.of()).stream().map(String::strip).filter(u -> !u.isEmpty())
                 .map(java.net.URI::create).toList();
@@ -154,7 +154,7 @@ public class RunService {
             return null;
         }
         var token = workerToken.filter(t -> !t.isBlank()).orElseThrow(
-                () -> new IllegalStateException("負荷生成役を使うには、GANGI_WORKER_TOKEN を指定してください"));
+                () -> new IllegalStateException("負荷エージェントを使うには、GANGI_WORKER_TOKEN を指定してください"));
         var workers = WorkerAddresses.expand(urls);
         LOG.infof("using %d load workers: %s", workers.size(), workers);
         return new RemoteLoad.Workers(workers, token, mapper);

@@ -18,7 +18,7 @@ import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
-/** 負荷生成役。司令役の指示どおりに仮想ユーザーを動かし、結果を返す。 */
+/** 負荷エージェント。司令役の指示どおりに仮想ユーザーを動かし、結果を返す。 */
 @ApplicationScoped
 public class WorkerService {
     private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(WorkerService.class);

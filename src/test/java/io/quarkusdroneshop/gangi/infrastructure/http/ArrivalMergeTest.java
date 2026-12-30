@@ -11,7 +11,7 @@ import io.quarkusdroneshop.gangi.domain.scenario.Arrival;
 import io.quarkusdroneshop.gangi.domain.scenario.Step;
 import org.junit.jupiter.api.Test;
 
-/** 負荷生成役ごとの到達の結果を足して、データプロダクトの合否を出す。 */
+/** 負荷エージェントごとの到達の結果を足して、データプロダクトの合否を出す。 */
 class ArrivalMergeTest {
 
     private static ArrivalTracker.ProductDelta delta(long arrived, long lost, long latencyMillis) {

@@ -104,14 +104,14 @@ oc get route gangi -o jsonpath='{.spec.host}'
 
 quarkusdroneshop-ansible を使う場合は、`gangi` ステージがこの設定を自動で行います。
 
-### 負荷生成役を使う（OpenShift）
+### 負荷エージェントを使う（OpenShift）
 
-1つの Pod で出せる人数では足りない場合は、負荷を出すだけの Pod（負荷生成役）を足せます。画面、判定、監視は、今までどおり
+1つの Pod で出せる人数では足りない場合は、負荷を出すだけの Pod（負荷エージェント）を足せます。画面、判定、監視は、今までどおり
 `gangi` の Pod（司令役）が受け持ちます。
 
 **1. トークンを作る**
 
-司令役と負荷生成役が同じ値を使います。
+司令役と負荷エージェントが同じ値を使います。
 
 ```bash
 oc create secret generic gangi-worker --from-literal=GANGI_WORKER_TOKEN="$(openssl rand -hex 32)"
@@ -127,14 +127,14 @@ oc apply -f deploy/openshift-workers.yaml
 oc rollout restart deployment/gangi
 ```
 
-台数は、画面の「設定」の「負荷生成役」か、`oc scale deployment/gangi-worker --replicas=4` で変えます（1〜20台。画面からは
+台数は、画面の「設定」の「負荷エージェント」か、`oc scale deployment/gangi-worker --replicas=4` で変えます（1〜20台。画面からは
 テストの実行中は変えられません）。定義を `oc apply` し直すと、ファイルの台数（2）に戻ります。司令役はテストの開始時に、準備のできた Pod を数えて使います
 （台数は `gangi` のログに出ます）。テストの実行中は、台数を変えないでください。
 
-- 負荷生成役には、司令役の Pod からだけ接続できます（NetworkPolicy）。
-- 実行中に負荷生成役と通信できなくなると、テストを止めて結果を無効にします。司令役の指示が10秒とぎれた負荷生成役は、自分で止まります。
-- シナリオの `${secret.名前}` は負荷生成役が読むので、Secret `gangi-scenario` に入れます。
-- 対象への送信元は、負荷生成役の Pod になります。対象側の接続の許可や流量の制限を確かめてください。
+- 負荷エージェントには、司令役の Pod からだけ接続できます（NetworkPolicy）。
+- 実行中に負荷エージェントと通信できなくなると、テストを止めて結果を無効にします。司令役の指示が10秒とぎれた負荷エージェントは、自分で止まります。
+- シナリオの `${secret.名前}` は負荷エージェントが読むので、Secret `gangi-scenario` に入れます。
+- 対象への送信元は、負荷エージェントの Pod になります。対象側の接続の許可や流量の制限を確かめてください。
 
 元の1つの Pod に戻すには、次を実行します。
 
@@ -146,7 +146,7 @@ oc delete -f deploy/openshift-workers.yaml
 oc rollout restart deployment/gangi
 ```
 
-OpenShift 以外では、負荷生成役を `GANGI_ROLE=worker` で起動し、司令役の `GANGI_WORKERS` に URL をカンマ区切りで並べます。
+OpenShift 以外では、負荷エージェントを `GANGI_ROLE=worker` で起動し、司令役の `GANGI_WORKERS` に URL をカンマ区切りで並べます。
 `GANGI_WORKER_TOKEN` はどちらにも同じ値を指定します。
 
 ### 開発用に直接動かす

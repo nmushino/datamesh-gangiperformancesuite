@@ -325,7 +325,7 @@ public final class ArrivalTracker {
         closed = true;
     }
 
-    /** 負荷生成役が、前に取り出してからの分を司令役に送る。 */
+    /** 負荷エージェントが、前に取り出してからの分を司令役に送る。 */
     public List<ProductDelta> drain() {
         var out = new ArrayList<ProductDelta>();
         products.forEach((name, p) -> {
@@ -348,7 +348,7 @@ public final class ArrivalTracker {
         return out;
     }
 
-    /** 司令役が、負荷生成役の分を足す。 */
+    /** 司令役が、負荷エージェントの分を足す。 */
     public void merge(List<ProductDelta> deltas) {
         for (var d : deltas) {
             var p = products.get(d.product());

@@ -13,7 +13,7 @@ import java.util.concurrent.CompletionException;
 import io.quarkusdroneshop.gangi.domain.load.Segment;
 import io.quarkusdroneshop.gangi.infrastructure.http.ArrivalTracker;
 
-/** 負荷生成役に指示を出し、結果を集める。 */
+/** 負荷エージェントに指示を出し、結果を集める。 */
 final class RemoteLoad implements LoadSource {
     private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(RemoteLoad.class);
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
@@ -53,11 +53,11 @@ final class RemoteLoad implements LoadSource {
             try {
                 var response = sent.get(i).join();
                 if (response.statusCode() != 204) {
-                    throw new IllegalStateException("負荷生成役が準備できません（" + url + "、HTTP " + response.statusCode() + "）: "
+                    throw new IllegalStateException("負荷エージェントが準備できません（" + url + "、HTTP " + response.statusCode() + "）: "
                             + response.body());
                 }
             } catch (CompletionException e) {
-                throw new IllegalStateException("負荷生成役に接続できません: " + url, e);
+                throw new IllegalStateException("負荷エージェントに接続できません: " + url, e);
             }
         }
         Thread.ofVirtual().name("gangi-workers").start(this::poll);
@@ -152,7 +152,7 @@ final class RemoteLoad implements LoadSource {
 
     private void lose(URI url, String why) {
         LOG.errorf("lost worker %s: %s", url, why);
-        lost = "負荷生成役と通信できません（" + url + "）";
+        lost = "負荷エージェントと通信できません（" + url + "）";
     }
 
     private CompletableFuture<HttpResponse<String>> post(URI worker, String path, Object body) {
@@ -183,7 +183,7 @@ final class RemoteLoad implements LoadSource {
         return lost;
     }
 
-    /** 負荷生成役の一覧。 */
+    /** 負荷エージェントの一覧。 */
     record Workers(List<URI> urls, String token, tools.jackson.databind.ObjectMapper mapper) {
     }
 }

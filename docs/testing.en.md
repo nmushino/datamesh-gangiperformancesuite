@@ -49,7 +49,7 @@ scenario and ramp were as above.
 - Live objects were about 6.5 KB per virtual user, and about 40 KB (16 KB buffer) → 20 KB (4 KB) per waiting connection
   (rough figures).
 - Each value was measured once, for a short time at each level. Holding 50,000 users for long, and OpenShift, are not verified.
-- All values in this section were measured with one Pod. The limit with load workers has not been measured.
+- All values in this section were measured with one Pod. The limit with load agents has not been measured.
 - At about 5 s response, 30,000 users still ran the machine (6 GB) out of memory with 4 KB.
 
 ## Maximum user limit
@@ -59,7 +59,7 @@ By default a test can use up to 2000 users. Change it (1 to 100000) under "Test 
 load: check that "max load generator CPU" in the report stays under 80%, and give the Pod more CPU and memory if it does not.
 
 Raising the limit does not add capacity. If "load generator max CPU" goes above 80%, give the Pod more CPU and memory or add
-[load workers](setup.en.md#using-load-workers-openshift). With workers, that CPU value is the busiest Pod's.
+[load agents](setup.en.md#using-load-agents-openshift). With workers, that CPU value is the busiest Pod's.
 
 ## Spike test
 

@@ -104,9 +104,9 @@ oc get route gangi -o jsonpath='{.spec.host}'
 
 With quarkusdroneshop-ansible, the `gangi` stage does this setup automatically.
 
-### Using load workers (OpenShift)
+### Using load agents (OpenShift)
 
-When one Pod cannot produce enough users, you can add Pods that only generate load (load workers). The `gangi` Pod (the
+When one Pod cannot produce enough users, you can add Pods that only generate load (load agents). The `gangi` Pod (the
 controller) still handles the screens, judgement and monitoring.
 
 **1. Create a token**
@@ -127,7 +127,7 @@ oc apply -f deploy/openshift-workers.yaml
 oc rollout restart deployment/gangi
 ```
 
-Change the number of workers under "Load workers" in Settings, or with `oc scale deployment/gangi-worker --replicas=4`
+Change the number of workers under "Add load agents" in Settings, or with `oc scale deployment/gangi-worker --replicas=4`
 (1 to 20; the screen refuses while a test is running). Applying the definitions again resets it to the number in the file (2). The controller counts the ready Pods
 when a test starts and uses them (the number appears in the `gangi` log). Do not change it while a test is running.
 

@@ -5,7 +5,7 @@ import io.quarkusdroneshop.gangi.domain.load.RunConfig;
 import io.quarkusdroneshop.gangi.domain.scenario.Scenario;
 import io.quarkusdroneshop.gangi.infrastructure.http.ArrivalTracker;
 
-/** 司令役と負荷生成役の間でやり取りする内容。 */
+/** 司令役と負荷エージェントの間でやり取りする内容。 */
 public final class Protocol {
     /** 共有のトークンを入れるヘッダー。 */
     public static final String TOKEN_HEADER = "X-Gangi-Worker";

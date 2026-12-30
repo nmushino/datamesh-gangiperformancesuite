@@ -8,7 +8,7 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.List;
 
-/** GANGI_WORKERS の指定を、負荷生成役1台ずつの URL にする。 */
+/** GANGI_WORKERS の指定を、負荷エージェント1台ずつの URL にする。 */
 final class WorkerAddresses {
 
     private WorkerAddresses() {
@@ -32,7 +32,7 @@ final class WorkerAddresses {
             return (v4.isEmpty() ? Arrays.asList(all) : v4).stream().map(a -> withHost(url, a.getHostAddress()))
                     .sorted().toList();
         } catch (UnknownHostException e) {
-            throw new IllegalStateException("負荷生成役が見つかりません: " + url, e);
+            throw new IllegalStateException("負荷エージェントが見つかりません: " + url, e);
         }
     }
 
@@ -40,7 +40,7 @@ final class WorkerAddresses {
         try {
             return new URI(url.getScheme(), null, host, url.getPort(), url.getPath(), null, null);
         } catch (URISyntaxException e) {
-            throw new IllegalStateException("負荷生成役の URL が正しくありません: " + url, e);
+            throw new IllegalStateException("負荷エージェントの URL が正しくありません: " + url, e);
         }
     }
 }

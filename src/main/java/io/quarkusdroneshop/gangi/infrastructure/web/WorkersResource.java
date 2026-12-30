@@ -15,7 +15,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-/** 負荷生成役の台数の確認と変更。 */
+/** 負荷エージェントの台数の確認と変更。 */
 @Path("/api/workers")
 @Blocking
 @Produces(MediaType.APPLICATION_JSON)
@@ -35,7 +35,7 @@ public class WorkersResource {
     @ConfigProperty(name = "gangi.worker.deployment")
     String deployment;
 
-    /** enabled は負荷生成役を使う設定か。台数を読めなければ、replicas と ready は null で message に理由。 */
+    /** enabled は負荷エージェントを使う設定か。台数を読めなければ、replicas と ready は null で message に理由。 */
     public record Workers(boolean enabled, Integer replicas, Integer ready, int max, String message) {
     }
 
@@ -58,10 +58,10 @@ public class WorkersResource {
     @PUT
     public Workers change(Change request) throws InterruptedException {
         if (!enabled()) {
-            throw new IllegalArgumentException("負荷生成役を使う設定になっていません");
+            throw new IllegalArgumentException("負荷エージェントを使う設定になっていません");
         }
         if (request == null || request.replicas() < 1 || request.replicas() > MAX) {
-            throw new IllegalArgumentException("負荷生成役の台数は1〜20で指定してください");
+            throw new IllegalArgumentException("負荷エージェントの台数は1〜20で指定してください");
         }
         runs.whileNotRunning("テストの実行中は、台数を変えられません", () -> {
             try {

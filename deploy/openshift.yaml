@@ -104,7 +104,7 @@ spec:
             - secretRef:
                 name: gangi-scenario
                 optional: true
-            # 負荷生成役を使う場合だけ作る（deploy/openshift-workers.yaml）
+            # 負荷エージェントを使う場合だけ作る（deploy/openshift-workers.yaml）
             - configMapRef:
                 name: gangi-workers
                 optional: true

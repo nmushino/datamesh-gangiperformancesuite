@@ -7,7 +7,7 @@ import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 負荷生成役の指定を、1台ずつの URL にする。 */
+/** 負荷エージェントの指定を、1台ずつの URL にする。 */
 class WorkerAddressesTest {
 
     @Test
