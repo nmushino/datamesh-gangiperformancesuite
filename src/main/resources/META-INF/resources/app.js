@@ -1086,7 +1086,7 @@ async function settings() {
     <div class="grid"><div><label for="maxUsers">最大ユーザー数の上限（人）</label><input id="maxUsers" type="number" min="1" max="100000" value="${window.gangiFeatures.maxUsers}"></div></div>
     <div class="actions"><button type="button" class="primary" id="limitSave">保存</button><span id="limitSaved" class="muted" role="status"></span></div></section>
   <section><h2>離脱の試算の前提</h2>
-    <label class="check"><input type="checkbox" id="lossOn" ${window.gangiFeatures.lossEstimate ? 'checked' : ''}>レポートに離脱と売上損失の試算を表示する</label>
+    <label class="check"><input type="checkbox" id="lossOn" ${window.gangiFeatures.lossEstimate ? 'checked' : ''}>レポートに離脱と機会損失の試算を表示する</label>
     <p class="muted">応答の遅さによる売上の損失を、レポートで試算します。損失額には、訪問数、購入率、注文単価の3つが必要です。空欄なら離脱率だけを出します。保存済みのレポートにも適用します。</p>
     <div class="grid"><div><label for="bounce">速いときの離脱率（%）</label><input id="bounce" type="number" min="1" max="99" value="${window.gangiFeatures.bouncePercent}"></div>
       <div><label for="visitors">1時間の訪問数（人）</label><input id="visitors" type="number" min="1" value="${window.gangiFeatures.visitorsPerHour ?? ''}"></div>
@@ -1916,7 +1916,7 @@ async function abandonmentPanel(r) {
   const lossTable = rows => table([...(spike ? ['区分'] : []), 'ユーザー', '使った時間', '中', '厳しめ'], rows.map(x => [...(spike ? [esc(x.phase)] : []), x.users + '人',
     `${x.seconds}秒<div class="muted">${x.display ? '画面の表示時間' : '平均応答時間'}</div>`, ...x.cases.map(cell)]));
   const slowest = a.rows.reduce((worst, x) => x.seconds > worst.seconds ? x : worst);
-  pane.innerHTML = `<section id="abandonment"><h2>${amounts ? '遅さによる売上損失の試算（1時間あたり）' : '遅さによる離脱の試算'}</h2>
+  pane.innerHTML = `<section id="abandonment"><h2>${amounts ? '遅さによる機会損失の試算（1時間あたり）' : '遅さによる離脱の試算'}</h2>
     <p class="muted">公開調査をもとに前提を置いた試算で、実測ではありません。多くの調査はページの読み込み時間が対象のため、リクエストごとの応答時間から出した値は、実際とずれます。</p>
     <h3>一番遅かった負荷レベル</h3>${lossTable([slowest])}
     ${a.rows.length > 1 ? `<details><summary>すべての負荷レベル（${a.rows.length}件）</summary>${lossTable(a.rows)}</details>` : ''}

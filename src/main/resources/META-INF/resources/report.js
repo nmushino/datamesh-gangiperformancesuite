@@ -563,7 +563,7 @@ function reportHtml(r, actions = '', base = null) {
     `<span class="${s.errorPercent < c.maxErrorPercent ? '' : 'bad'}">${s.errorPercent}%</span>`, num(s.rps)];
   const points = r.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100}));
   const statuses = Object.entries(r.statuses || {}).sort();
-  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(window.gangiFeatures.lossEstimate ? [['loss', '売上損失']] : []), ...(r.monitors.length ? [['pods', '評価判定']] : []), ['errors', 'エラー']];
+  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(window.gangiFeatures.lossEstimate ? [['loss', '機会損失']] : []), ...(r.monitors.length ? [['pods', '評価判定']] : []), ['errors', 'エラー']];
   const pane = (id, html) => `<div class="pane" data-pane="${id}" ${id === 'summary' ? '' : 'hidden'}>${html}</div>`;
   // 応答時間の超過は、エラー率とは別に数える
   const slow = Math.min(...r.stages.filter(s => (s.displayJudged ? s.displayMs : s[pk]) > c.goalP95Seconds * 1000).map(s => s.users), Infinity);
