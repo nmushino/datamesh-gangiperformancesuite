@@ -182,8 +182,9 @@ header nav #bellList a{display:block;padding:0;color:#1f2933;text-decoration:non
 .usageKey svg{width:22px;height:8px;flex:none}.usageKey{justify-content:flex-start;gap:6px 16px}
 .usagePlot{position:relative}.usagePlot svg{touch-action:pan-y}
 .usage>section{margin:0}
-/* 縦に長いタブだけスクロールバーが出て、中身が左右にずれないようにする */
-html{scrollbar-gutter:stable}
+/* 縦に長いタブだけスクロールバーが出ても中身が左右にずれないように、本文の左端はウィンドウの幅から決める。
+   scrollbar-gutter は使わない（ヘッダーの右端に隙間が出る） */
+main{margin:0 auto 0 max(0px,calc((100vw - 1280px)/2))}
 .langs{display:inline-flex;align-self:center;border:2px solid #16212c;outline:1px solid #8a98a8;border-radius:999px;overflow:hidden;background:#e9edf2}
 .langs button{margin:0;border:0;border-radius:999px;padding:4px 14px;font-size:13px;font-weight:700;line-height:1.4;min-height:0;background:transparent;color:#667085;cursor:pointer}
 .langs button[aria-pressed="true"]{background:#2f6fb0;color:#fff}
