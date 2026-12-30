@@ -197,6 +197,10 @@ class GangiTest {
         api().body(Map.of("maxUsers", 5)).put("/api/features").then().statusCode(204);
         api().body(config).post("/api/run").then().statusCode(400).body(containsString("上限は 5 人"));
         api().body(Map.of("maxUsers", 200000)).put("/api/features").then().statusCode(400);
+        api().body(Map.of("midIncreases", List.of(10, 20, 30, 40, 50))).put("/api/features").then().statusCode(204);
+        api().body(Map.of("midIncreases", List.of(50, 20, 30, 40, 50))).put("/api/features").then().statusCode(400);
+        api().body(Map.of("midIncreases", List.of(10))).put("/api/features").then().statusCode(400);
+        api().body(Map.of("allLeaveSeconds", 3)).put("/api/features").then().statusCode(400);
         api().body(Map.of("maxUsers", 2000)).put("/api/features").then().statusCode(204);
         // スパイクテスト：ふだん → 急増 → ふだん の3区間を流し、すべて目標内なら急増の人数まで使える
         config.put("mode", "spike");

@@ -115,6 +115,26 @@ public class SettingsResource {
                 || features.buyPercent() != null && !(features.buyPercent() > 0 && features.buyPercent() <= 100)) {
             throw new IllegalArgumentException("訪問数と注文単価は1〜1億、購入率は0より大きく100%以下で指定してください");
         }
+        if (!validIncreases(features.midIncreases())) {
+            throw new IllegalArgumentException("増加率は0〜1000%で、時間が長いほど同じか大きい値にしてください");
+        }
+        if (features.allLeaveSeconds() < 4 || features.allLeaveSeconds() > 600) {
+            throw new IllegalArgumentException("全員が離れる時間は4〜600秒で指定してください");
+        }
         store.put("features", "default", features);
+    }
+
+    private static boolean validIncreases(List<Double> values) {
+        if (values.size() != Features.DEFAULT_MID_INCREASES.size()) {
+            return false;
+        }
+        double previous = 0;
+        for (Double value : values) {
+            if (value == null || !(value >= previous && value <= 1000)) {
+                return false;
+            }
+            previous = value;
+        }
+        return true;
     }
 }

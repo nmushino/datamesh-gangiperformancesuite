@@ -7,11 +7,15 @@ import io.quarkusdroneshop.gangi.domain.settings.Features;
 
 /**
  * 応答の遅さによる離脱の試算。式は公開調査をもとにした仮定で、実測ではない（docs/abandonment-research.md）。
- * 調査の値がない長さの時間は、延長して計算せず null にする。
+ * 中は、最後の調査の値（10秒）より先を同じ値で止め、下限とする。
+ * 厳しめは、調査の値（3秒）より先を、全員が離れる時間（仮定）まで直線で結ぶ。
  */
 public final class Abandonment {
-    /** 離脱率（%）と、1時間に失う注文の件数と金額。計算できない項目は null。 */
-    public record Case(String name, Double percent, Double lostOrders, Double lostAmount) {
+    /**
+     * 離脱率（%）と、1時間に失う注文の件数と金額。計算できない項目は null。
+     * atLeast は、調査の範囲を超えたため、最後の値で止めた下限であること。
+     */
+    public record Case(String name, Double percent, Double lostOrders, Double lostAmount, boolean atLeast) {
     }
 
     /** 負荷レベル1つ分。display は、画面の表示時間を使ったか。 */
@@ -19,37 +23,40 @@ public final class Abandonment {
     }
 
     public record Result(int bouncePercent, Integer visitorsPerHour, Double buyPercent, Integer orderAmount,
-            List<Row> rows) {
+            boolean customIncrease, int allLeaveSeconds, List<Row> rows) {
     }
 
-    private record Curve(String name, double limitSeconds, DoubleUnaryOperator percent) {
+    /** holdAfter より長い時間は、holdAfter の値で止める。 */
+    private record Curve(String name, double holdAfter, DoubleUnaryOperator percent) {
     }
 
-    /**
-     * Google / SOASTA 2017: 1秒を基準にした、直帰の確率の増え方（秒, 割合）。点の間は直線で補う。
-     * 7秒の値は Google の文書で確認した。3、5、6、10秒の値は他社の記事の引用で、原典は未確認。
-     */
-    private static final double[][] MID_POINTS = {{1, 0}, {3, 0.32}, {5, 0.90}, {6, 1.06}, {7, 1.13}, {10, 1.23}};
+    /** 「中」の増加率の点の時間（秒）。増加率は Features.midIncreases。 */
+    private static final double[] MID_SECONDS = {3, 5, 6, 7, 10};
 
     private Abandonment() {
     }
 
-    private static double increase(double[][] points, double seconds) {
-        for (int i = 1; i < points.length; i++) {
-            if (seconds <= points[i][0]) {
-                double share = Math.max(0, seconds - points[i - 1][0]) / (points[i][0] - points[i - 1][0]);
-                return points[i - 1][1] + share * (points[i][1] - points[i - 1][1]);
+    /** 1秒を0として、点の間を直線で補った増加の割合。 */
+    private static double increase(List<Double> percents, double seconds) {
+        double from = 1;
+        double value = 0;
+        for (int i = 0; i < MID_SECONDS.length; i++) {
+            double next = percents.get(i) / 100;
+            if (seconds <= MID_SECONDS[i]) {
+                return value + Math.max(0, seconds - from) / (MID_SECONDS[i] - from) * (next - value);
             }
+            from = MID_SECONDS[i];
+            value = next;
         }
-        return points[points.length - 1][1];
+        return value;
     }
 
     public static Result of(Report report, Features features) {
         double base = features.bouncePercent();
         var curves = List.of(
-                new Curve("mid", MID_POINTS[MID_POINTS.length - 1][0], t -> base * (1 + increase(MID_POINTS, t))),
-                // Akamai 2017: 2秒の遅れで、直帰率が 103% 増える。1秒からの遅れとみなす
-                new Curve("high", 3, t -> base * (1 + 1.03 * Math.max(0, t - 1) / 2)));
+                new Curve("mid", MID_SECONDS[MID_SECONDS.length - 1],
+                        t -> base * (1 + increase(features.midIncreases(), t))),
+                new Curve("high", Double.MAX_VALUE, t -> high(base, t, features.allLeaveSeconds())));
         var rows = new ArrayList<Row>();
         for (var s : report.stages()) {
             // 1件も返っていないレベルは、時間が分からない
@@ -62,15 +69,23 @@ public final class Abandonment {
             rows.add(new Row(s.users(), s.phase(), round(seconds, 1000), display, cases));
         }
         return new Result(features.bouncePercent(), features.visitorsPerHour(), features.buyPercent(),
-                features.orderAmount(), rows);
+                features.orderAmount(),
+                !Features.DEFAULT_MID_INCREASES.equals(features.midIncreases()), features.allLeaveSeconds(), rows);
+    }
+
+    /** Akamai 2017: 2秒の遅れで、直帰率が 103% 増える。1秒からの遅れとみなす。3秒より先は仮定。 */
+    private static double high(double base, double seconds, int allLeaveSeconds) {
+        double known = base * (1 + 1.03 * Math.max(0, Math.min(seconds, 3) - 1) / 2);
+        if (seconds <= 3) {
+            return known;
+        }
+        double atThree = Math.min(100, known);
+        return atThree + (100 - atThree) * Math.min(1, (seconds - 3) / (allLeaveSeconds - 3));
     }
 
     private static Case estimate(Curve curve, double seconds, Features features) {
-        if (seconds > curve.limitSeconds()) {
-            return new Case(curve.name(), null, null, null);
-        }
         double base = features.bouncePercent();
-        double percent = Math.min(100, curve.percent().applyAsDouble(seconds));
+        double percent = Math.min(100, curve.percent().applyAsDouble(Math.min(seconds, curve.holdAfter())));
         Double orders = null;
         Double amount = null;
         if (features.visitorsPerHour() != null && features.buyPercent() != null) {
@@ -81,7 +96,7 @@ public final class Abandonment {
             }
             orders = round(orders, 10);
         }
-        return new Case(curve.name(), round(percent, 10), orders, amount);
+        return new Case(curve.name(), round(percent, 10), orders, amount, seconds > curve.holdAfter());
     }
 
     private static double round(double value, int scale) {

@@ -38,14 +38,15 @@ class AbandonmentTest {
     }
 
     @Test
-    void 時間ごとの離脱率を調査の範囲だけ出す() {
+    void 調査の範囲より先は中は止め厳しめは全員が離れる時間まで延ばす() {
         var result = Abandonment.of(report(stage(10, 1000, null, null), stage(20, 3000, null, null),
                 stage(30, 7000, null, null), stage(40, 11_000, null, null)),
-                new Features(null, null, null, null, null, null, null, null, null));
+                new Features(null, null, null, null, null, null, null, null, null, null, null));
         assertEquals(List.of(30.0, 30.0), percents(result.rows().get(0)));
         assertEquals(List.of(39.6, 60.9), percents(result.rows().get(1)));
-        assertEquals(Arrays.asList(63.9, null), percents(result.rows().get(2)));
-        assertEquals(Arrays.asList(null, null), percents(result.rows().get(3)));
+        assertEquals(List.of(63.9, 70.1), percents(result.rows().get(2)));
+        assertEquals(List.of(66.9, 79.3), percents(result.rows().get(3)));
+        assertEquals(List.of(true, false), result.rows().get(3).cases().stream().map(Abandonment.Case::atLeast).toList());
         assertNull(result.rows().get(1).cases().get(0).lostOrders());
     }
 
@@ -53,15 +54,33 @@ class AbandonmentTest {
     void 中は公表値の点の間を直線で補う() {
         var result = Abandonment.of(report(stage(10, 2000, null, null), stage(20, 4000, null, null),
                 stage(30, 5000, null, null), stage(40, 6000, null, null), stage(50, 10_000, null, null)),
-                new Features(null, null, null, null, null, null, null, null, null));
+                new Features(null, null, null, null, null, null, null, null, null, null, null));
         assertEquals(List.of(34.8, 48.3, 57.0, 61.8, 66.9),
                 result.rows().stream().map(r -> r.cases().get(0).percent()).toList());
     }
 
     @Test
+    void 入力した増加率で中を計算する() {
+        var result = Abandonment.of(report(stage(10, 3000, null, null), stage(20, 8500, null, null)),
+                new Features(null, null, null, null, null, null, null, null, null,
+                        List.of(10.0, 20.0, 30.0, 40.0, 60.0), null));
+        assertEquals(true, result.customIncrease());
+        assertEquals(List.of(33.0, 45.0),
+                result.rows().stream().map(r -> r.cases().get(0).percent()).toList());
+    }
+
+    @Test
+    void 設定した時間で厳しめは全員が離れる() {
+        var result = Abandonment.of(report(stage(10, 10_000, null, null), stage(20, 30_000, null, null)),
+                new Features(null, null, null, null, null, null, null, null, null, null, 10));
+        assertEquals(List.of(66.9, 100.0), percents(result.rows().get(0)));
+        assertEquals(List.of(66.9, 100.0), percents(result.rows().get(1)));
+    }
+
+    @Test
     void 表示時間があれば使い失う注文と金額を出す() {
         var result = Abandonment.of(report(stage(10, 100, 3000.0, true), stage(20, 3000, 9000.0, false)),
-                new Features(null, null, null, null, 30, 1000, 10.0, 500, null));
+                new Features(null, null, null, null, 30, 1000, 10.0, 500, null, null, null));
         var shown = result.rows().get(0);
         assertEquals(true, shown.display());
         // 1000人 × 10% ×（39.6 − 30）÷ 70

@@ -1094,6 +1094,12 @@ async function settings() {
       <div><label for="amount">注文単価（円）</label><input id="amount" type="number" min="1" value="${window.gangiFeatures.orderAmount ?? ''}"></div></div>
     ${reportList.length ? `<label for="visitorsFrom">訪問数を過去の負荷レポートから入れる</label><select id="visitorsFrom" style="max-width:480px"><option value="">使わない（手で入力する）</option>${reportList.map(x => `<option value="${esc(x.id)}">${esc(new Date(x.startedAt).toLocaleString('ja-JP'))}　${esc(x.title || x.scenarioName)}</option>`).join('')}</select>
     <p class="muted" id="visitorsNote" role="status">シナリオ1回を1回の訪問とみなし、テスト全体の平均を1時間あたりにします。負荷テストの値で、実際の訪問数ではありません。</p>` : ''}
+    <h3>「中」の増加率（%）</h3>
+    <p class="muted">読み込みが1秒のときに比べて、離脱が何%増えるかです。点の間は直線で補います。初期値は公開調査の値で、7秒以外は二次情報です。空欄にすると初期値に戻ります。10秒を超える時間は、10秒の値で止めます。</p>
+    <div class="grid oneRow">${[3, 5, 6, 7, 10].map((s, i) => `<div><label for="inc${i}">${s}秒</label><input id="inc${i}" type="number" min="0" max="1000" step="0.1" value="${window.gangiFeatures.midIncreases[i]}"></div>`).join('')}</div>
+    <h3>「厳しめ」の仮定</h3>
+    <p class="muted">3秒までは Akamai の調査の値です。その先は、ここで指定する時間に全員が離れるとして、直線で結びます。調査の根拠はない仮定です。空欄にすると20秒に戻ります。</p>
+    <div class="grid"><div><label for="allLeave">全員が離れる時間（秒）</label><input id="allLeave" type="number" min="4" max="600" value="${window.gangiFeatures.allLeaveSeconds}"></div></div>
     <div class="actions"><button type="button" class="primary" id="lossSave">保存</button><span id="lossSaved" class="muted" role="status"></span></div>
     <details style="margin-top:20px"><summary>値を決めるときの参考</summary>
       <h3>自社の値の調べ方（あれば最優先）</h3>
@@ -1181,7 +1187,10 @@ async function settings() {
   });
   $('lossSave').onclick = guard(async () => {
     const value = id => $(id).value.trim() === '' ? null : Number($(id).value);
-    await saveFeatures({bouncePercent: value('bounce'), visitorsPerHour: value('visitors'), buyPercent: value('buyPct'), orderAmount: value('amount')});
+    await saveFeatures({bouncePercent: value('bounce'), visitorsPerHour: value('visitors'), buyPercent: value('buyPct'), orderAmount: value('amount'), midIncreases: [0, 1, 2, 3, 4].map(i => value('inc' + i)), allLeaveSeconds: value('allLeave')});
+    $('allLeave').value = window.gangiFeatures.allLeaveSeconds;
+    // 空欄は初期値になるので、保存された値を入れ直す
+    window.gangiFeatures.midIncreases.forEach((v, i) => { $('inc' + i).value = v; });
     $('lossSaved').textContent = '保存しました。';
   });
   $('limitSave').onclick = guard(async () => {
@@ -1911,9 +1920,9 @@ async function abandonmentPanel(r) {
   const orders = a.visitorsPerHour != null && a.buyPercent != null, amounts = orders && a.orderAmount != null;
   const spike = r.config.mode === 'spike';
   // 金額まで出せるときは、機会損失の金額を主な値にする
-  const cell = c => c.percent == null ? '<span class="muted">根拠なし</span>'
-    : amounts ? `<strong>${num(c.lostAmount)}円</strong><div class="muted">離脱率 ${c.percent}%</div><div class="muted">失う注文 ${num(c.lostOrders)}件</div>`
-    : `${c.percent}%` + (orders ? `<div class="muted">失う注文 ${num(c.lostOrders)}件</div>` : '');
+  const floor = c => c.atLeast ? '<div class="muted">10秒の値で計算（下限）</div>' : '';
+  const cell = c => (amounts ? `<strong>${num(c.lostAmount)}円</strong><div class="muted">離脱率 ${c.percent}%</div><div class="muted">失う注文 ${num(c.lostOrders)}件</div>`
+    : `${c.percent}%` + (orders ? `<div class="muted">失う注文 ${num(c.lostOrders)}件</div>` : '')) + floor(c);
   const lossTable = rows => table([...(spike ? ['区分'] : []), 'ユーザー', '使った時間', '中', '厳しめ'], rows.map(x => [...(spike ? [esc(x.phase)] : []), x.users + '人',
     `${x.seconds}秒<div class="muted">${x.display ? '画面の表示時間' : '平均応答時間'}</div>`, ...x.cases.map(cell)]));
   const slowest = a.rows.reduce((worst, x) => x.seconds > worst.seconds ? x : worst);
@@ -1922,7 +1931,8 @@ async function abandonmentPanel(r) {
     <h3>一番遅かった負荷レベル</h3>${lossTable([slowest])}
     ${a.rows.length > 1 ? `<details><summary>すべての負荷レベル（${a.rows.length}件）</summary>${lossTable(a.rows)}</details>` : ''}
     <p class="muted">速いときの離脱率を ${a.bouncePercent}% としています。${orders ? '失う注文と金額は、1時間あたりの値です。' : ''}${amounts ? '' : '機会損失の金額は、1時間の訪問数、購入率、注文単価を入力すると出ます。'}前提は<a href="#settings">設定</a>で変えられます。</p>
-    <p class="muted">中は Google の調査（10秒まで。一部は二次情報）、厳しめは Akamai の調査（3秒まで）が元です。範囲を超える時間は計算しません。</p></section>`;
+    <p class="muted">${a.customIncrease ? '中は設定で入力した増加率（10秒まで）' : '中は Google の調査（10秒まで。一部は二次情報）'}が元です。10秒を超える時間は、10秒の値で止めます。</p>
+    <p class="muted">厳しめは、3秒まで Akamai の調査が元です。その先は、${a.allLeaveSeconds}秒で全員が離れるとする仮定です。</p></section>`;
 }
 
 /* 過去の似たテストとの傾向。AI を使わなくても表示する */
