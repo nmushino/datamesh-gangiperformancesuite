@@ -43,10 +43,19 @@ class AbandonmentTest {
                 stage(30, 7000, null, null), stage(40, 11_000, null, null)),
                 new Features(null, null, null, null, null, null, null, null, null));
         assertEquals(List.of(30.0, 30.0), percents(result.rows().get(0)));
-        assertEquals(List.of(41.3, 60.9), percents(result.rows().get(1)));
+        assertEquals(List.of(39.6, 60.9), percents(result.rows().get(1)));
         assertEquals(Arrays.asList(63.9, null), percents(result.rows().get(2)));
         assertEquals(Arrays.asList(null, null), percents(result.rows().get(3)));
         assertNull(result.rows().get(1).cases().get(0).lostOrders());
+    }
+
+    @Test
+    void 中は公表値の点の間を直線で補う() {
+        var result = Abandonment.of(report(stage(10, 2000, null, null), stage(20, 4000, null, null),
+                stage(30, 5000, null, null), stage(40, 6000, null, null), stage(50, 10_000, null, null)),
+                new Features(null, null, null, null, null, null, null, null, null));
+        assertEquals(List.of(34.8, 48.3, 57.0, 61.8, 66.9),
+                result.rows().stream().map(r -> r.cases().get(0).percent()).toList());
     }
 
     @Test
@@ -55,9 +64,9 @@ class AbandonmentTest {
                 new Features(null, null, null, null, 30, 1000, 10.0, 500, null));
         var shown = result.rows().get(0);
         assertEquals(true, shown.display());
-        // 1000人 × 10% ×（41.3 − 30）÷ 70
-        assertEquals(16.1, shown.cases().get(0).lostOrders());
-        assertEquals(8071.0, shown.cases().get(0).lostAmount());
+        // 1000人 × 10% ×（39.6 − 30）÷ 70
+        assertEquals(13.7, shown.cases().get(0).lostOrders());
+        assertEquals(6857.0, shown.cases().get(0).lostAmount());
         // 回数が足りない表示時間は使わない
         assertEquals(3.0, result.rows().get(1).seconds());
     }

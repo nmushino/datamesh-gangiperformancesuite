@@ -25,14 +25,29 @@ public final class Abandonment {
     private record Curve(String name, double limitSeconds, DoubleUnaryOperator percent) {
     }
 
+    /**
+     * Google / SOASTA 2017: 1秒を基準にした、直帰の確率の増え方（秒, 割合）。点の間は直線で補う。
+     * 7秒の値は Google の文書で確認した。3、5、6、10秒の値は他社の記事の引用で、原典は未確認。
+     */
+    private static final double[][] MID_POINTS = {{1, 0}, {3, 0.32}, {5, 0.90}, {6, 1.06}, {7, 1.13}, {10, 1.23}};
+
     private Abandonment() {
+    }
+
+    private static double increase(double[][] points, double seconds) {
+        for (int i = 1; i < points.length; i++) {
+            if (seconds <= points[i][0]) {
+                double share = Math.max(0, seconds - points[i - 1][0]) / (points[i][0] - points[i - 1][0]);
+                return points[i - 1][1] + share * (points[i][1] - points[i - 1][1]);
+            }
+        }
+        return points[points.length - 1][1];
     }
 
     public static Result of(Report report, Features features) {
         double base = features.bouncePercent();
         var curves = List.of(
-                // Google 2017: 1秒から7秒で、直帰の確率が 113% 増える。途中は直線
-                new Curve("mid", 7, t -> base * (1 + 1.13 * Math.max(0, t - 1) / 6)),
+                new Curve("mid", MID_POINTS[MID_POINTS.length - 1][0], t -> base * (1 + increase(MID_POINTS, t))),
                 // Akamai 2017: 2秒の遅れで、直帰率が 103% 増える。1秒からの遅れとみなす
                 new Curve("high", 3, t -> base * (1 + 1.03 * Math.max(0, t - 1) / 2)));
         var rows = new ArrayList<Row>();

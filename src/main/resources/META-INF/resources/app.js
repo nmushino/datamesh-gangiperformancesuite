@@ -1087,7 +1087,7 @@ async function settings() {
     <div class="actions"><button type="button" class="primary" id="limitSave">保存</button><span id="limitSaved" class="muted" role="status"></span></div></section>
   <section><h2>離脱の試算の前提</h2>
     <label class="check"><input type="checkbox" id="lossOn" ${window.gangiFeatures.lossEstimate ? 'checked' : ''}>レポートに離脱と機会損失の試算を表示する</label>
-    <p class="muted">応答の遅さによる売上の損失を、レポートで試算します。損失額には、訪問数、購入率、注文単価の3つが必要です。空欄なら離脱率だけを出します。保存済みのレポートにも適用します。</p>
+    <p class="muted">応答の遅さによる機会損失を、レポートで試算します。損失額には、訪問数、購入率、注文単価の3つが必要です。空欄なら離脱率だけを出します。保存済みのレポートにも適用します。</p>
     <div class="grid"><div><label for="bounce">速いときの離脱率（%）</label><input id="bounce" type="number" min="1" max="99" value="${window.gangiFeatures.bouncePercent}"></div>
       <div><label for="visitors">1時間の訪問数（人）</label><input id="visitors" type="number" min="1" value="${window.gangiFeatures.visitorsPerHour ?? ''}"></div>
       <div><label for="buyPct">速いときの購入率（%）</label><input id="buyPct" type="number" min="0.01" max="100" step="0.01" value="${window.gangiFeatures.buyPercent ?? ''}"></div>
@@ -1105,6 +1105,7 @@ async function settings() {
       <h3>応答の遅さと離脱の公開調査</h3>
       ${table(['調査', '内容', '対象'], [
         ['https://www.thinkwithgoogle.com/_qs/documents/57/mobile-page-speed-new-industry-benchmarks.pdf', 'Google (2017)', '読み込みが1秒から7秒になると、直帰する確率が113%増える。3秒を超えると53%が離れる', 'モバイル'],
+        ['https://www.metricuno.com/page-speed-conversion-statistics', 'Google / SOASTA (2017、他社の記事)', '読み込みが1秒から3秒で32%、5秒で90%、6秒で106%、10秒で123%、直帰する確率が増える（二次情報で、Google の原典は未確認）', 'モバイル'],
         ['https://www.retailtouchpoints.com/news/milliseconds-matter-a-0-1-second-delay-can-hurt-conversions-7/18145/', 'Akamai (2017、紹介記事)', '2秒の遅れで直帰率が103%増える。100msの遅れで購入率が最大7%下がる', '大手の通販サイト'],
         ['https://web.dev/case-studies/milliseconds-make-millions', 'Google / Deloitte', '0.1秒速くなると、通販の購入率が8.4%上がる', 'モバイルの37ブランド']]
         .map(([url, name, text, target]) => [`<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`, text, target]))}
@@ -1909,7 +1910,7 @@ async function abandonmentPanel(r) {
   }
   const orders = a.visitorsPerHour != null && a.buyPercent != null, amounts = orders && a.orderAmount != null;
   const spike = r.config.mode === 'spike';
-  // 金額まで出せるときは、売上の損失を主な値にする
+  // 金額まで出せるときは、機会損失の金額を主な値にする
   const cell = c => c.percent == null ? '<span class="muted">根拠なし</span>'
     : amounts ? `<strong>${num(c.lostAmount)}円</strong><div class="muted">離脱率 ${c.percent}%</div><div class="muted">失う注文 ${num(c.lostOrders)}件</div>`
     : `${c.percent}%` + (orders ? `<div class="muted">失う注文 ${num(c.lostOrders)}件</div>` : '');
@@ -1920,8 +1921,8 @@ async function abandonmentPanel(r) {
     <p class="muted">公開調査をもとに前提を置いた試算で、実測ではありません。多くの調査はページの読み込み時間が対象のため、リクエストごとの応答時間から出した値は、実際とずれます。</p>
     <h3>一番遅かった負荷レベル</h3>${lossTable([slowest])}
     ${a.rows.length > 1 ? `<details><summary>すべての負荷レベル（${a.rows.length}件）</summary>${lossTable(a.rows)}</details>` : ''}
-    <p class="muted">速いときの離脱率を ${a.bouncePercent}% としています。${orders ? '失う注文と金額は、1時間あたりの値です。' : ''}${amounts ? '' : '売上の損失額は、1時間の訪問数、購入率、注文単価を入力すると出ます。'}前提は<a href="#settings">設定</a>で変えられます。</p>
-    <p class="muted">中は Google の調査（7秒まで）、厳しめは Akamai の調査（3秒まで）が元です。範囲を超える時間は計算しません。</p></section>`;
+    <p class="muted">速いときの離脱率を ${a.bouncePercent}% としています。${orders ? '失う注文と金額は、1時間あたりの値です。' : ''}${amounts ? '' : '機会損失の金額は、1時間の訪問数、購入率、注文単価を入力すると出ます。'}前提は<a href="#settings">設定</a>で変えられます。</p>
+    <p class="muted">中は Google の調査（10秒まで。一部は二次情報）、厳しめは Akamai の調査（3秒まで）が元です。範囲を超える時間は計算しません。</p></section>`;
 }
 
 /* 過去の似たテストとの傾向。AI を使わなくても表示する */
