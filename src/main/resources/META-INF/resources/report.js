@@ -563,7 +563,7 @@ function reportHtml(r, actions = '', base = null) {
     `<span class="${s.errorPercent < c.maxErrorPercent ? '' : 'bad'}">${s.errorPercent}%</span>`, num(s.rps)];
   const points = r.series.map(p => ({...p, errorRps: p.rps * p.errorPercent / 100}));
   const statuses = Object.entries(r.statuses || {}).sort();
-  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(r.monitors.length ? [['pods', '評価判定']] : []), ['errors', 'エラー']];
+  const tabs = [['summary', 'サマリー'], ...(base ? [['compare', '比較']] : []), ['requests', 'リクエスト別'], ['stages', '負荷レベルごと'], ...(window.gangiFeatures.lossEstimate ? [['loss', '売上損失']] : []), ...(r.monitors.length ? [['pods', '評価判定']] : []), ['errors', 'エラー']];
   const pane = (id, html) => `<div class="pane" data-pane="${id}" ${id === 'summary' ? '' : 'hidden'}>${html}</div>`;
   // 応答時間の超過は、エラー率とは別に数える
   const slow = Math.min(...r.stages.filter(s => (s.displayJudged ? s.displayMs : s[pk]) > c.goalP95Seconds * 1000).map(s => s.users), Infinity);
@@ -626,6 +626,7 @@ function reportHtml(r, actions = '', base = null) {
         ${monitorTable(r)}</section>
         ${usageCharts(r.monitors)}
         ${jvmResults(r.monitors)}`) : ''}
+    ${window.gangiFeatures.lossEstimate ? pane('loss', '') : ''}
     ${pane('errors', `<section><h2>HTTPステータスの内訳</h2>${statuses.length ? table(['ステータス', '件数', '割合'], statuses.map(([k, v]) => [statusBadge(parseInt(k, 10), esc(k)), num(v), num(100 * v / requests) + '%'])) : '<p class="muted">このレポートには記録がありません。</p>'}</section>
       <section><h2>エラーの内容</h2>${Object.keys(r.errors).length ? table(['内容', '件数'], Object.entries(r.errors).map(([k, v]) => [esc(k), v])) : '<p class="muted">エラーはありません。</p>'}</section>`)}`;
 }

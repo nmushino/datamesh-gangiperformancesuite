@@ -94,6 +94,10 @@ public class SettingsResource {
         return library.features();
     }
 
+    private static boolean outOfRange(Integer value) {
+        return value != null && (value < 1 || value > 100_000_000);
+    }
+
     @PUT
     @Path("/features")
     public void saveFeatures(Features features) {
@@ -103,6 +107,13 @@ public class SettingsResource {
         }
         if (features.maxUsers() != null && (features.maxUsers() < 1 || features.maxUsers() > 100_000)) {
             throw new IllegalArgumentException("最大ユーザー数の上限は1〜100000人で指定してください");
+        }
+        if (features.bouncePercent() < 1 || features.bouncePercent() > 99) {
+            throw new IllegalArgumentException("基準の離脱率は1〜99%で指定してください");
+        }
+        if (outOfRange(features.visitorsPerHour()) || outOfRange(features.orderAmount())
+                || features.buyPercent() != null && !(features.buyPercent() > 0 && features.buyPercent() <= 100)) {
+            throw new IllegalArgumentException("訪問数と注文単価は1〜1億、購入率は0より大きく100%以下で指定してください");
         }
         store.put("features", "default", features);
     }

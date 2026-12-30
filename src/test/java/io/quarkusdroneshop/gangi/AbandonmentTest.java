@@ -1,0 +1,64 @@
+package io.quarkusdroneshop.gangi;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.Arrays;
+import java.util.List;
+import io.quarkusdroneshop.gangi.domain.load.Stage;
+import io.quarkusdroneshop.gangi.domain.report.Abandonment;
+import io.quarkusdroneshop.gangi.domain.report.Report;
+import io.quarkusdroneshop.gangi.domain.settings.Features;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 離脱の試算。期待値は docs/abandonment-research.md の表と同じ。 */
+class AbandonmentTest {
+    private static Stage stage(int users, double avgMs, Double displayMs, Boolean judged) {
+        return new Stage(users, 10, 100, 10, avgMs, avgMs, 0, true, "", null, null, displayMs, judged, 0L);
+    }
+
+    private static Report report(Stage... stages) {
+        var mapper = JsonMapper.builder().build();
+        var json = mapper.createObjectNode();
+        json.set("stages", mapper.valueToTree(Arrays.asList(stages)));
+        Arrays.stream(Report.class.getRecordComponents()).filter(c -> c.getType().isPrimitive())
+                .forEach(c -> {
+                    if (c.getType() == boolean.class) {
+                        json.put(c.getName(), false);
+                    } else {
+                        json.put(c.getName(), 0);
+                    }
+                });
+        return mapper.treeToValue(json, Report.class);
+    }
+
+    private static List<Double> percents(Abandonment.Row row) {
+        return row.cases().stream().map(Abandonment.Case::percent).toList();
+    }
+
+    @Test
+    void 時間ごとの離脱率を調査の範囲だけ出す() {
+        var result = Abandonment.of(report(stage(10, 1000, null, null), stage(20, 3000, null, null),
+                stage(30, 7000, null, null), stage(40, 11_000, null, null)),
+                new Features(null, null, null, null, null, null, null, null, null));
+        assertEquals(List.of(30.0, 30.0, 30.0), percents(result.rows().get(0)));
+        assertEquals(List.of(35.8, 41.3, 60.9), percents(result.rows().get(1)));
+        assertEquals(Arrays.asList(59.0, 63.9, null), percents(result.rows().get(2)));
+        assertEquals(Arrays.asList(null, null, null), percents(result.rows().get(3)));
+        assertNull(result.rows().get(1).cases().get(0).lostOrders());
+    }
+
+    @Test
+    void 表示時間があれば使い失う注文と金額を出す() {
+        var result = Abandonment.of(report(stage(10, 100, 3000.0, true), stage(20, 3000, 9000.0, false)),
+                new Features(null, null, null, null, 30, 1000, 10.0, 500, null));
+        var shown = result.rows().get(0);
+        assertEquals(true, shown.display());
+        // 1000人 × 10% ×（41.3 − 30）÷ 70
+        assertEquals(16.1, shown.cases().get(1).lostOrders());
+        assertEquals(8071.0, shown.cases().get(1).lostAmount());
+        // 回数が足りない表示時間は使わない
+        assertEquals(3.0, result.rows().get(1).seconds());
+    }
+}

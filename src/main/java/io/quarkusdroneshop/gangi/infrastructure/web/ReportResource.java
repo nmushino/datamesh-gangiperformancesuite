@@ -3,6 +3,7 @@ package io.quarkusdroneshop.gangi.infrastructure.web;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import io.quarkusdroneshop.gangi.domain.report.Abandonment;
 import io.quarkusdroneshop.gangi.domain.report.History;
 import io.quarkusdroneshop.gangi.domain.report.Report;
 import io.quarkusdroneshop.gangi.infrastructure.external.Catalog;
@@ -65,6 +66,12 @@ public class ReportResource {
 
     /** 過去の似たレポートと、条件が同じ回から見た傾向。 */
     @GET
+    @Path("/reports/{id}/abandonment")
+    public Abandonment.Result abandonment(@PathParam("id") String id) {
+        return Abandonment.of(library.find(id), library.features());
+    }
+
+    @GET
     @Path("/reports/{id}/history")
     public History.Result history(@PathParam("id") String id) {
         var current = library.find(id);
@@ -106,6 +113,13 @@ public class ReportResource {
         return Catalog.publish(report, guard.checkBase(request.url()), request.send());
     }
 
+    /** 書き出しに入れる設定。離脱の試算の値は、訪問数などの事業の数字を含むので入れない。 */
+    private String exportedFeatures() {
+        var f = library.features();
+        return mapper.writeValueAsString(Map.of("missPercent", f.missPercent(), "renderGapMillis", f.renderGapMillis(),
+                "lossEstimate", false));
+    }
+
     @GET
     @Path("/reports/{id}/export")
     @Produces(MediaType.WILDCARD)
@@ -117,7 +131,7 @@ public class ReportResource {
             case "junit" -> Exporter.junit(r);
             case "html" -> Exporter.html(r, mapper.writeValueAsString(r),
                     mapper.writeValueAsString(library.previous(r)),
-                    library.features().dataMesh());
+                    exportedFeatures(), library.features().dataMesh());
             default -> throw new IllegalArgumentException("format は csv / html / junit です");
         };
         var ext = type.equals("junit") ? "xml" : type;

@@ -359,7 +359,8 @@ class GangiTest {
         }
         api().get("/api/reports/base-new/baselines").then().statusCode(200)
                 .body("id", org.hamcrest.Matchers.contains("base-old"));
-        export("base-new", "html").body(containsString("base-old"));
+        export("base-new", "html").body(containsString("base-old"))
+                .body(containsString("window.gangiFeatures = {"));
         for (var name : reports.keySet()) {
             java.nio.file.Files.delete(dir.resolve(name + ".json"));
         }

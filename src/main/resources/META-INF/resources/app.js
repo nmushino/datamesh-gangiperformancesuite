@@ -1004,7 +1004,7 @@ async function lastResult(s) {
   const baselines = await api(`/reports/${key}/baselines`);
   const base = baselines.length ? await api('/reports/' + encodeURIComponent(baselines[0].id)) : null;
   const worse = base ? changes(r, base).filter(c => c.state === 'worse').length : 0;
-  return `<a href="#report/${r.id}">${r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>'}（上限 ${r.comfortableUsers}人）</a>`
+  return `<a href="#report/${r.id}">${r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>'}（最大 ${r.config.maxUsers}人）</a>`
     + (worse ? `　<span class="bad">▼ 悪化 ${worse}件</span>` : '');
 }
 
@@ -1085,6 +1085,29 @@ async function settings() {
     <p class="muted">テスト実行で指定できる最大ユーザー数を決めます。上げても、負荷生成の Pod 1つでその人数を出せるとは限りません。レポートの「負荷をかける側の最大CPU」が80%を超えないことを確かめてください。</p>
     <div class="grid"><div><label for="maxUsers">最大ユーザー数の上限（人）</label><input id="maxUsers" type="number" min="1" max="100000" value="${window.gangiFeatures.maxUsers}"></div></div>
     <div class="actions"><button type="button" class="primary" id="limitSave">保存</button><span id="limitSaved" class="muted" role="status"></span></div></section>
+  <section><h2>離脱の試算の前提</h2>
+    <label class="check"><input type="checkbox" id="lossOn" ${window.gangiFeatures.lossEstimate ? 'checked' : ''}>レポートに離脱と売上損失の試算を表示する</label>
+    <p class="muted">応答の遅さによる売上の損失を、レポートで試算します。損失額には、訪問数、購入率、注文単価の3つが必要です。空欄なら離脱率だけを出します。保存済みのレポートにも適用します。</p>
+    <div class="grid"><div><label for="bounce">速いときの離脱率（%）</label><input id="bounce" type="number" min="1" max="99" value="${window.gangiFeatures.bouncePercent}"></div>
+      <div><label for="visitors">1時間の訪問数（人）</label><input id="visitors" type="number" min="1" value="${window.gangiFeatures.visitorsPerHour ?? ''}"></div>
+      <div><label for="buyPct">速いときの購入率（%）</label><input id="buyPct" type="number" min="0.01" max="100" step="0.01" value="${window.gangiFeatures.buyPercent ?? ''}"></div>
+      <div><label for="amount">注文単価（円）</label><input id="amount" type="number" min="1" value="${window.gangiFeatures.orderAmount ?? ''}"></div></div>
+    <div class="actions"><button type="button" class="primary" id="lossSave">保存</button><span id="lossSaved" class="muted" role="status"></span></div>
+    <details><summary>値を決めるときの参考</summary>
+      <h3>自社の値の調べ方（あれば最優先）</h3>
+      ${table(['項目', '調べ方'], [
+        ['速いときの離脱率', 'アクセス解析で、読み込みが速い（目安は2秒未満）訪問の直帰率を見ます。分からなければ 30% のままにします（仮の値です）。'],
+        ['1時間の訪問数', 'アクセス解析の訪問数（セッション数）です。影響を知りたい時間帯の値を使います。'],
+        ['速いときの購入率', '同じ速い訪問のうち、注文まで進んだ割合です。'],
+        ['注文単価（円）', '売上データの、1件あたりの平均金額です。']])}
+      <h3>応答の遅さと離脱の公開調査</h3>
+      ${table(['調査', '内容', '対象'], [
+        ['https://groups.cs.umass.edu/ramesh/wp-content/uploads/sites/3/2019/12/Video-stream-quality-impacts-viewer-behavior-inferring-causality-using-quasi-experimental-designs.pdf', 'Krishnan, Sitaraman (2013)', '2秒を超えると、1秒ごとに離脱率が約5.8%増える', '動画の再生開始'],
+        ['https://www.thinkwithgoogle.com/_qs/documents/57/mobile-page-speed-new-industry-benchmarks.pdf', 'Google (2017)', '読み込みが1秒から7秒になると、直帰する確率が113%増える。3秒を超えると53%が離れる', 'モバイル'],
+        ['https://www.retailtouchpoints.com/news/milliseconds-matter-a-0-1-second-delay-can-hurt-conversions-7/18145/', 'Akamai (2017、紹介記事)', '2秒の遅れで直帰率が103%増える。100msの遅れで購入率が最大7%下がる', '大手の通販サイト'],
+        ['https://web.dev/case-studies/milliseconds-make-millions', 'Google / Deloitte', '0.1秒速くなると、通販の購入率が8.4%上がる', 'モバイルの37ブランド']]
+        .map(([url, name, text, target]) => [`<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`, text, target]))}
+      <p class="muted">調査の対象や時期が違うため、自社にそのまま当てはまるとは限りません。</p></details></section>
   <section><h2>レポートの色分け</h2>
     <p class="muted">目標を超えた値の色と、表示に時間がかかった画面の目印を決めます。合否は変わりません。保存済みのレポートにも適用します。</p>
     <div class="grid"><div><label for="missPct">赤にする超過の割合（%以上。未満はオレンジ）</label><input id="missPct" type="number" min="1" max="1000" value="${window.gangiFeatures.missPercent}"></div>
@@ -1136,6 +1159,15 @@ async function settings() {
   $('colorSave').onclick = guard(async () => {
     await saveFeatures({missPercent: Number($('missPct').value), renderGapMillis: Number($('gapMs').value)});
     $('colorSaved').textContent = '保存しました。';
+  });
+  $('lossOn').onchange = guard(async () => {
+    await saveFeatures({lossEstimate: $('lossOn').checked});
+    $('lossSaved').textContent = '保存しました。';
+  });
+  $('lossSave').onclick = guard(async () => {
+    const value = id => $(id).value.trim() === '' ? null : Number($(id).value);
+    await saveFeatures({bouncePercent: value('bounce'), visitorsPerHour: value('visitors'), buyPercent: value('buyPct'), orderAmount: value('amount')});
+    $('lossSaved').textContent = '保存しました。';
   });
   $('limitSave').onclick = guard(async () => {
     await saveFeatures({maxUsers: Number($('maxUsers').value)});
@@ -1757,11 +1789,11 @@ async function reports() {
   const list = await api('/reports');
   view.innerHTML = `<h1>レポート</h1><section>${list.length ? `<p class="muted">2件を選ぶと比較できます。レポート名は、入力して「登録」か Enter で変えられます。</p>
     <div class="actions" style="margin:0 0 12px"><button type="button" id="cmp" disabled>選んだ2件を比較</button><button type="button" id="del" disabled>選んだレポートを削除</button></div>
-    ${table(['選択', '開始日時', 'レポート名（空欄はシナリオ名）', '判定', '快適に使える上限'], list.map(r => [
+    ${table(['選択', '開始日時', 'レポート名（空欄はシナリオ名）', '判定', '最大ユーザー数'], list.map(r => [
       `<input type="checkbox" class="pickReport" value="${r.id}" aria-label="${esc(reportName(r))} を選ぶ">`,
       `<a href="#report/${r.id}">${esc(new Date(r.startedAt).toLocaleString('ja-JP'))}</a>${r.scheduled ? ' <span class="byTimer">定期実行</span>' : ''}`,
       `<span class="rowName"><input type="text" maxlength="100" data-name="${r.id}" value="${esc(r.title || '')}" placeholder="${esc(r.scenarioName)}" aria-label="レポート名"><button type="button" data-save="${r.id}">登録</button></span>`,
-      r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>', r.comfortableUsers + '人']))}` : '<p class="muted">まだありません。</p>'}</section>`;
+      r.passed ? '<span class="good">✓ 合格</span>' : '<span class="bad">✕ 不合格</span>', r.maxUsers + '人']))}` : '<p class="muted">まだありません。</p>'}</section>`;
   if (!list.length) return;
   const picked = () => [...view.querySelectorAll('.pickReport:checked')].map(c => c.value);
   // 行のどこを押してもレポートを開く。選択の欄と、名前の入力・登録は除く
@@ -1851,6 +1883,33 @@ function aiHtml(review) {
     <p class="muted">${esc(review.model)}　${esc(new Date(review.createdAt).toLocaleString('ja-JP'))}。AI の回答には誤りがありえます。数値はレポートで確かめてください。</p>`;
 }
 
+/* 応答の遅さによる離脱の試算。前提は設定画面で変える */
+async function abandonmentPanel(r) {
+  if (!window.gangiFeatures.lossEstimate) return;
+  const a = await api(`/reports/${r.id}/abandonment`);
+  const pane = view.querySelector('[data-pane="loss"]');
+  if (!pane) return;
+  if (!a.rows.length) {
+    pane.innerHTML = '<section><p class="muted">応答が1件も返っていないため、試算できません。</p></section>';
+    return;
+  }
+  const orders = a.visitorsPerHour != null && a.buyPercent != null, amounts = orders && a.orderAmount != null;
+  const spike = r.config.mode === 'spike';
+  // 金額まで出せるときは、売上の損失を主な値にする
+  const cell = c => c.percent == null ? '<span class="muted">根拠なし</span>'
+    : amounts ? `<strong>${num(c.lostAmount)}円</strong><div class="muted">離脱率 ${c.percent}%</div><div class="muted">失う注文 ${num(c.lostOrders)}件</div>`
+    : `${c.percent}%` + (orders ? `<div class="muted">失う注文 ${num(c.lostOrders)}件</div>` : '');
+  const lossTable = rows => table([...(spike ? ['区分'] : []), 'ユーザー', '使った時間', '控えめ', '中', '厳しめ'], rows.map(x => [...(spike ? [esc(x.phase)] : []), x.users + '人',
+    `${x.seconds}秒<div class="muted">${x.display ? '画面の表示時間' : '平均応答時間'}</div>`, ...x.cases.map(cell)]));
+  const slowest = a.rows.reduce((worst, x) => x.seconds > worst.seconds ? x : worst);
+  pane.innerHTML = `<section id="abandonment"><h2>${amounts ? '遅さによる売上損失の試算（1時間あたり）' : '遅さによる離脱の試算'}</h2>
+    <p class="muted">公開調査をもとに前提を置いた試算で、実測ではありません。多くの調査はページの読み込み時間が対象のため、リクエストごとの応答時間から出した値は、実際とずれます。</p>
+    <h3>一番遅かった負荷レベル</h3>${lossTable([slowest])}
+    ${a.rows.length > 1 ? `<details><summary>すべての負荷レベル（${a.rows.length}件）</summary>${lossTable(a.rows)}</details>` : ''}
+    <p class="muted">速いときの離脱率を ${a.bouncePercent}% としています。${orders ? '失う注文と金額は、1時間あたりの値です。' : ''}${amounts ? '' : '売上の損失額は、1時間の訪問数、購入率、注文単価を入力すると出ます。'}前提は<a href="#settings">設定</a>で変えられます。</p>
+    <p class="muted">控えめは動画の調査（10秒まで）、中は Google の調査（7秒まで）、厳しめは Akamai の調査（3秒まで）が元です。範囲を超える時間は計算しません。</p></section>`;
+}
+
 /* 過去の似たテストとの傾向。AI を使わなくても表示する */
 async function historyPanel(r) {
   const h = await api(`/reports/${r.id}/history`);
@@ -1910,6 +1969,7 @@ async function report(id) {
     const base = baseId ? await get(baseId) : null;
     view.innerHTML = reportHtml(r, exports + `<a class="button" href="#test/again-${r.id}">もう一度テスト</a>` + `<a class="button" href="#schedules/${r.id}">定期実行にする</a>` + picker, base);
     catalogPanel(r);
+    await abandonmentPanel(r);
     await historyPanel(r);
     aiPanel(r);
     reportManage(r);

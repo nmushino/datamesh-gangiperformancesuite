@@ -51,9 +51,11 @@ public class ReportLibrary {
     /** 保存した設定に、今効いている上限を入れて返す。 */
     public Features features() {
         var saved = store.list("features", Features.class).stream().findFirst()
-                .orElse(new Features(true, null, null, null));
+                .orElse(new Features(true, null, null, null, null, null, null, null, null));
         // 画面には、今効いている上限を返す
         return new Features(saved.dataMesh(), saved.missPercent(), saved.renderGapMillis(),
-                saved.maxUsers() == null ? defaultMaxUsers : saved.maxUsers());
+                saved.maxUsers() == null ? defaultMaxUsers : saved.maxUsers(), saved.bouncePercent(),
+                saved.visitorsPerHour(), saved.buyPercent(), saved.orderAmount(),
+                saved.lossEstimate());
     }
 }

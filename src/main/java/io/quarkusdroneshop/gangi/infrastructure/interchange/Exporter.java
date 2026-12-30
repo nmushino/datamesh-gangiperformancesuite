@@ -41,14 +41,19 @@ public final class Exporter {
     }
 
     /** 画面と同じ表示を、1つのファイルだけで開ける形にする。 */
-    public static String html(Report r, String json, String previous, boolean dataMesh) {
+    /**
+     * features は画面の設定（色分けの基準など）の JSON。無いと、書き出した画面の描画が止まる。
+     * 離脱の試算はサーバーで計算するため、書き出しには含めない。
+     */
+    public static String html(Report r, String json, String previous, String features, boolean dataMesh) {
         // </script> がデータに含まれても、そこでスクリプトが終わらないようにする
         var data = json.replace("<", "\\u003c");
         var base = previous.replace("<", "\\u003c");
+        var settings = features.replace("<", "\\u003c");
         return "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\"><title>負荷レポート " + escape(name(r))
                 + "</title><style>" + resource("app.css") + "</style></head><body" + (dataMesh ? ""
                         : " class=\"no-mesh\"") + "><main id=\"view\"></main><script>"
-                + resource("report.js")
+                + "window.gangiFeatures = " + settings + ";\n" + resource("report.js")
                         + "\nconst view = document.getElementById('view');\nview.innerHTML = reportHtml("
                 + data + ", '', " + base + ");\nbindTabs(view);</script></body></html>\n";
     }
