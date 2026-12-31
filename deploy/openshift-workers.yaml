@@ -14,9 +14,6 @@ metadata:
   name: gangi-worker
   labels:
     app.kubernetes.io/name: gangi
-  annotations:
-    image.openshift.io/triggers: >-
-      [{"from":{"kind":"ImageStreamTag","name":"gangi:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"gangi\")].image"}]
 spec:
   replicas: 2
   selector:
@@ -41,7 +38,8 @@ spec:
                     app: gangi-worker
       containers:
         - name: gangi
-          image: gangi:latest
+          image: quay.io/nmushino/gangi:latest
+          imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}

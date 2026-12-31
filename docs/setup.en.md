@@ -84,25 +84,46 @@ Change `GANGI_ALLOWED_HOSTS` in the ConfigMap `gangi` in [`deploy/openshift.yaml
 oc apply -f deploy/openshift.yaml
 ```
 
-**4. Build the images**
+**4. Check that it started**
 
-The app is built from a temporary copy with the Dockerfile at its root. Build the recording browser too.
+The cluster does not build images. It pulls them from public repositories on quay.io.
 
-```bash
-d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
-```
+| Image | Contents |
+|---|---|
+| `quay.io/nmushino/gangi` | The app (load agents use the same one) |
+| `quay.io/nmushino/gangi-recorder` | Recording browser (about 3 GB) |
 
-```bash
-oc start-build gangi-recorder --from-dir=recorder --follow
-```
-
-The Deployment rolls out automatically when the build finishes. Get the app URL with:
+The manifests use the tag `latest`. To pin a version, change the tag in `deploy/openshift.yaml` (for example `0.3.0`).
+To move to a newer `latest`, run `oc rollout restart deployment/gangi`. Get the app URL with:
 
 ```bash
 oc get route gangi -o jsonpath='{.spec.host}'
 ```
 
-With quarkusdroneshop-ansible, the `gangi` stage does this setup automatically.
+With quarkusdroneshop-ansible, the `gangi` stage does this setup automatically. Choose the version with `GANGI_VERSION` (default `latest`).
+
+#### Publishing the images
+
+Build with Podman on your machine and push to quay.io. The images are built for amd64 to match OpenShift.
+
+Once, create the public repositories `gangi` and `gangi-recorder` on quay.io and log in with an account that can write to them.
+
+```bash
+podman login quay.io
+```
+
+Run with a version.
+
+```bash
+deploy/push-images.sh 0.3.0
+```
+
+| Argument | Tags pushed |
+|---|---|
+| Starts with a digit, such as `0.3.0` | `0.3.0` and `latest` |
+| Anything else, such as `dev` | that tag only |
+
+Add `--no-push` to build only. On an Apple silicon Mac the recording browser is built under emulation, so it takes a while.
 
 ### Using load agents (OpenShift)
 

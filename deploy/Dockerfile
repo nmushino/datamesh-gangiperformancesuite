@@ -1,4 +1,5 @@
-FROM registry.access.redhat.com/ubi9/openjdk-21:latest AS build
+# jar は CPU に依存しないので、ビルドは手元の CPU のまま行う (別の CPU 向けに作るときも、Maven をエミュレーションしない)
+FROM --platform=$BUILDPLATFORM registry.access.redhat.com/ubi9/openjdk-21:latest AS build
 USER root
 WORKDIR /build
 COPY pom.xml .

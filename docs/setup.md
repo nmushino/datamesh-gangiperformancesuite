@@ -84,25 +84,46 @@ oc create secret generic gangi-oidc --from-literal=GANGI_OIDC_ISSUER=https://<Ke
 oc apply -f deploy/openshift.yaml
 ```
 
-**4. イメージをビルドする**
+**4. 起動を確認する**
 
-本体は、Dockerfile をルートに置いた一時コピーからビルドします。記録用ブラウザもビルドします。
+イメージはクラスタではビルドせず、quay.io の公開リポジトリから取得します。
 
-```bash
-d=$(mktemp -d) && cp -R pom.xml src "$d" && cp deploy/Dockerfile "$d" && oc start-build gangi --from-dir="$d" --follow
-```
+| イメージ | 中身 |
+|---|---|
+| `quay.io/nmushino/gangi` | 本体（負荷エージェントも同じ） |
+| `quay.io/nmushino/gangi-recorder` | 記録用ブラウザ（約 3GB） |
 
-```bash
-oc start-build gangi-recorder --from-dir=recorder --follow
-```
-
-ビルドが終わると Deployment が自動で入れ替わります。画面の URL は次で確認します。
+定義ではタグ `latest` を使います。版を固定する場合は、`deploy/openshift.yaml` のタグを書き換えます（`0.3.0` など）。
+`latest` のまま新しい版に入れ替えるには、`oc rollout restart deployment/gangi` を実行します。画面の URL は次で確認します。
 
 ```bash
 oc get route gangi -o jsonpath='{.spec.host}'
 ```
 
-quarkusdroneshop-ansible を使う場合は、`gangi` ステージがこの設定を自動で行います。
+quarkusdroneshop-ansible を使う場合は、`gangi` ステージがこの設定を自動で行います。版は `GANGI_VERSION` で指定します（既定は `latest`）。
+
+#### イメージの公開
+
+手元の Podman でビルドして、quay.io に上げます。OpenShift に合わせて amd64 向けに作ります。
+
+最初に一度、quay.io にリポジトリ `gangi` と `gangi-recorder`（公開）を作り、書き込みできるアカウントでログインします。
+
+```bash
+podman login quay.io
+```
+
+版を指定して実行します。
+
+```bash
+deploy/push-images.sh 0.3.0
+```
+
+| 指定 | 上がるタグ |
+|---|---|
+| `0.3.0` のように数字で始まる | `0.3.0` と `latest` |
+| `dev` のようにそれ以外 | その名前だけ |
+
+`--no-push` を付けると、ビルドだけ行います。Apple シリコンの Mac では、記録用ブラウザはエミュレーションで作るため時間がかかります。
 
 ### 負荷エージェントを使う（OpenShift）
 

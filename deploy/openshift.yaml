@@ -22,56 +22,12 @@ spec:
     requests:
       storage: 1Gi
 ---
-apiVersion: image.openshift.io/v1
-kind: ImageStream
-metadata:
-  name: gangi
----
-apiVersion: build.openshift.io/v1
-kind: BuildConfig
-metadata:
-  name: gangi
-spec:
-  source:
-    type: Binary
-  strategy:
-    type: Docker
-    dockerStrategy: {}
-  output:
-    to:
-      kind: ImageStreamTag
-      name: gangi:latest
----
-apiVersion: image.openshift.io/v1
-kind: ImageStream
-metadata:
-  name: gangi-recorder
----
-apiVersion: build.openshift.io/v1
-kind: BuildConfig
-metadata:
-  name: gangi-recorder
-spec:
-  source:
-    type: Binary
-  strategy:
-    type: Docker
-    dockerStrategy: {}
-  output:
-    to:
-      kind: ImageStreamTag
-      name: gangi-recorder:latest
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: gangi
   labels:
     app.kubernetes.io/name: gangi
-  annotations:
-    image.openshift.io/triggers: >-
-      [{"from":{"kind":"ImageStreamTag","name":"gangi:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"gangi\")].image"},
-       {"from":{"kind":"ImageStreamTag","name":"gangi-recorder:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"recorder\")].image"}]
 spec:
   replicas: 1
   strategy:
@@ -89,7 +45,8 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: gangi
-          image: gangi:latest
+          image: quay.io/nmushino/gangi:latest
+          imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
@@ -134,7 +91,8 @@ spec:
               readOnly: true
         # 画面操作を記録するブラウザ。127.0.0.1 だけで待ち受けるので、本体からしか使えない
         - name: recorder
-          image: gangi-recorder:latest
+          image: quay.io/nmushino/gangi-recorder:latest
+          imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
