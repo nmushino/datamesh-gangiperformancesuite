@@ -17,6 +17,8 @@ With many clusters, collect the information with a script and register it at onc
 
 See [`examples/droneshop-setup.json`](../examples/droneshop-setup.json). Relative paths are resolved from the config file's location.
 
+When A, B and C share one cluster in separate namespaces (`quarkusdroneshop-demo-a`, `-b`, `-c`), use [`examples/droneshop-single-setup.json`](../examples/droneshop-single-setup.json).
+
 ```json
 {
   "namespace": "quarkusdroneshop-demo",

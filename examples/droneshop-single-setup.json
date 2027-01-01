@@ -1,0 +1,13 @@
+{
+  "clusters": [
+    {"name": "A", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-A", "namespace": "quarkusdroneshop-demo-a"},
+    {"name": "B", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-B", "namespace": "quarkusdroneshop-demo-b"},
+    {"name": "C", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-C", "namespace": "quarkusdroneshop-demo-c"}
+  ],
+  "trino": [
+    {"cluster": "A", "route": "dataproducts-trino", "clientId": "openmetadata-trino", "clientSecret": "${secret.trino_a}"},
+    {"cluster": "B", "route": "dataproducts-trino", "clientId": "openmetadata-trino", "clientSecret": "${secret.trino_b}"},
+    {"cluster": "C", "route": "dataproducts-trino", "clientId": "openmetadata-trino", "clientSecret": "${secret.trino_c}"}
+  ],
+  "products": "droneshop-dataproducts.json"
+}
