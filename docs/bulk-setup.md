@@ -17,6 +17,8 @@
 
 例は [`examples/droneshop-setup.json`](../examples/droneshop-setup.json) です。ファイル内の相対パスは、設定ファイルの場所が基準です。
 
+許可ホストには、プロジェクトの Route をすべて入れます。負荷をかけない画面などは、`excludeRoutes` に Route 名の一部を書くと外れます（例の設定ファイルでは `console`、`lakekeeper-ui`、`apicurioregistry`）。クラスタごとにも書けます。Trino の接続先は外れません。
+
 1 つのクラスタに A、B、C を Namespace で分けて置く構成 (`quarkusdroneshop-demo-a`、`-b`、`-c`) では、[`examples/droneshop-single-setup.json`](../examples/droneshop-single-setup.json) を使います。
 
 ```json

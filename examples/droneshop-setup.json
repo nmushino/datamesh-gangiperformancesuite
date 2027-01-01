@@ -1,5 +1,6 @@
 {
   "namespace": "quarkusdroneshop-demo",
+  "excludeRoutes": ["console", "lakekeeper-ui", "apicurioregistry"],
   "clusters": [
     {
       "name": "A",

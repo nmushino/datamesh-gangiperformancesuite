@@ -17,6 +17,8 @@ With many clusters, collect the information with a script and register it at onc
 
 See [`examples/droneshop-setup.json`](../examples/droneshop-setup.json). Relative paths are resolved from the config file's location.
 
+All Routes of a project become allowed hosts. Leave out screens you do not load-test by listing parts of Route names in `excludeRoutes` (the examples use `console`, `lakekeeper-ui` and `apicurioregistry`). It can also be set per cluster. Trino endpoints are not affected.
+
 When A, B and C share one cluster in separate namespaces (`quarkusdroneshop-demo-a`, `-b`, `-c`), use [`examples/droneshop-single-setup.json`](../examples/droneshop-single-setup.json).
 
 ```json

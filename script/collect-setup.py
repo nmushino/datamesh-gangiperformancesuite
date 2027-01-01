@@ -73,9 +73,12 @@ def workloads(kubeconfig, cluster_name, namespace, cluster):
     return out
 
 
-def route_hosts(kubeconfig, namespace, only):
+def route_hosts(kubeconfig, namespace, only, exclude=()):
+    """exclude は、名前に含まれていれば外す文字。自動で付く名前（…-ingress-xxxxx）もあるので、一部の一致で見る。"""
     found = json.loads(oc(kubeconfig, "get", "route", "-n", namespace, "-o", "json"))["items"]
-    return [r["spec"]["host"] for r in found if only is None or r["metadata"]["name"] in only]
+    return [r["spec"]["host"] for r in found
+            if (only is None or r["metadata"]["name"] in only)
+            and not any(word in r["metadata"]["name"] for word in exclude)]
 
 
 def collect_cluster(spec, cluster, base, args):
@@ -90,7 +93,8 @@ def collect_cluster(spec, cluster, base, args):
     for namespace in namespaces(cluster, spec):
         result["targets"] += workloads(kubeconfig, target_cluster, namespace, cluster)
         result["hosts"] += [{"host": h, "note": f"{name} {namespace}"}
-                            for h in route_hosts(kubeconfig, namespace, cluster.get("routes"))]
+                            for h in route_hosts(kubeconfig, namespace, cluster.get("routes"),
+                                                 cluster.get("excludeRoutes", spec.get("excludeRoutes", [])))]
     if local:
         return result
     entry = {"name": name, "url": oc(kubeconfig, "config", "view", "--minify", "-o",

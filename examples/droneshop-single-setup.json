@@ -1,4 +1,5 @@
 {
+  "excludeRoutes": ["console", "lakekeeper-ui", "apicurioregistry"],
   "clusters": [
     {"name": "A", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-A", "namespace": "quarkusdroneshop-demo-a"},
     {"name": "B", "kubeconfig": "../../quarkusdroneshop-ansible/.droneshop/kubeconfig-B", "namespace": "quarkusdroneshop-demo-b"},
