@@ -17,7 +17,7 @@ With many clusters, collect the information with a script and register it at onc
 
 See [`examples/droneshop-setup.json`](../examples/droneshop-setup.json). Relative paths are resolved from the config file's location.
 
-All Routes of a project become allowed hosts. Leave out screens you do not load-test by listing parts of Route names in `excludeRoutes` (the examples use `console`, `lakekeeper-ui` and `apicurioregistry`). It can also be set per cluster. Trino endpoints are not affected.
+All Routes of a project become allowed hosts. Leave out screens you do not load-test by listing parts of Route names in `excludeRoutes` (the examples use `console`, `lakekeeper-ui`, `apicurioregistry` and `dataproducts-minio`). It can also be set per cluster. Trino endpoints are not affected.
 
 When A, B and C share one cluster in separate namespaces (`quarkusdroneshop-demo-a`, `-b`, `-c`), use [`examples/droneshop-single-setup.json`](../examples/droneshop-single-setup.json).
 
@@ -50,6 +50,7 @@ When A, B and C share one cluster in separate namespaces (`quarkusdroneshop-demo
 | `clusters[].targets` | List only what to monitor. If omitted, all Deployments and StatefulSets. `role` (app / db / load / other); Quarkus metrics with `metricsPort`, `metricsPath` |
 | `clusters[].exclude` | Names to leave out |
 | `clusters[].routes` | Route names to register as domains. If omitted, all in the project |
+| `excludeRoutes` | Routes whose name contains any of these are not registered as domains. Can also be set per cluster |
 | `hosts` | Additional domains |
 | `tokenDuration` | Token lifetime (default `720h`) |
 | `trino[]` | Connection per site. The URL comes from the cluster's Route (`route`, default `dataproducts-trino`). `site` defaults to the cluster name |
@@ -72,6 +73,12 @@ A site reported as skipped because its connection is unknown does not have a Tri
 
 ```bash
 script/collect-setup.py examples/droneshop-setup.json --setup-account --copy
+```
+
+When one cluster is split by namespace, pass the single-cluster config (run from the top of the repository).
+
+```bash
+script/collect-setup.py examples/droneshop-single-setup.json --setup-account --copy
 ```
 
 | Option | Effect |

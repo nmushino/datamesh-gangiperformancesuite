@@ -17,7 +17,7 @@
 
 例は [`examples/droneshop-setup.json`](../examples/droneshop-setup.json) です。ファイル内の相対パスは、設定ファイルの場所が基準です。
 
-許可ホストには、プロジェクトの Route をすべて入れます。負荷をかけない画面などは、`excludeRoutes` に Route 名の一部を書くと外れます（例の設定ファイルでは `console`、`lakekeeper-ui`、`apicurioregistry`）。クラスタごとにも書けます。Trino の接続先は外れません。
+許可ホストには、プロジェクトの Route をすべて入れます。負荷をかけない画面などは、`excludeRoutes` に Route 名の一部を書くと外れます（例の設定ファイルでは `console`、`lakekeeper-ui`、`apicurioregistry`、`dataproducts-minio`）。クラスタごとにも書けます。Trino の接続先は外れません。
 
 1 つのクラスタに A、B、C を Namespace で分けて置く構成 (`quarkusdroneshop-demo-a`、`-b`、`-c`) では、[`examples/droneshop-single-setup.json`](../examples/droneshop-single-setup.json) を使います。
 
@@ -50,6 +50,7 @@
 | `clusters[].targets` | 監視するものだけを書きます。省くと Deployment と StatefulSet の全部です。役割は `role`（app / db / load / other）、Quarkus の指標は `metricsPort`・`metricsPath` |
 | `clusters[].exclude` | 監視から除く名前 |
 | `clusters[].routes` | ドメインに登録する Route の名前。省くとプロジェクトの全部です |
+| `excludeRoutes` | 名前にこの文字を含む Route は、ドメインに登録しません。クラスタごとにも書けます |
 | `hosts` | 追加で登録するドメイン |
 | `tokenDuration` | トークンの期限（省くと `720h`） |
 | `trino[]` | サイトごとの接続先。`cluster` の Route（`route`、省くと `dataproducts-trino`）から URL を作ります。`site` を省くとクラスタ名です |
@@ -72,6 +73,12 @@ script/collect-setup.py examples/droneshop-setup.json --no-token > setup.json
 
 ```bash
 script/collect-setup.py examples/droneshop-setup.json --setup-account --copy
+```
+
+1 つのクラスタを Namespace で分けている構成では、1クラスタ用の設定ファイルを指定します（リポジトリの一番上で実行します）。
+
+```bash
+script/collect-setup.py examples/droneshop-single-setup.json --setup-account --copy
 ```
 
 | 指定 | 動き |
