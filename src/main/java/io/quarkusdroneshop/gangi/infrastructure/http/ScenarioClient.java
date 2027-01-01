@@ -135,7 +135,9 @@ public final class ScenarioClient {
                 last = new Exchange(request.uri().toString(), flatten(request.headers().map()), body, null, false);
             }
             started = System.nanoTime();
-            var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            var needBody = step.expectText() != null && !step.expectText().isEmpty()
+                    || step.extracts() != null && !step.extracts().isEmpty();
+            var response = http.send(request, ResponseBodies.text(needBody));
             long nanos = System.nanoTime() - started;
             if (capture) {
                 last = new Exchange(last.url(), last.headers(), last.body(), response.body(),

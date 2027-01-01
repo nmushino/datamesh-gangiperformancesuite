@@ -52,6 +52,8 @@ scenario and ramp were as above.
 - All values in this section were measured with one Pod. The limit with load agents has not been measured.
 - At about 5 s response, 30,000 users still ran the machine (6 GB) out of memory with 4 KB.
 
+A response that never ends (Server-Sent Events) is not waited for. Under load the connection is closed as soon as the response starts; a step that checks the body or extracts a value uses what arrives first.
+
 ## Maximum user limit
 
 By default a test can use up to 2000 users. Change it (1 to 100000) under "Test limits" in Settings. The startup default is

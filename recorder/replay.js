@@ -152,7 +152,18 @@ async function runStep(page, step, vars, quiet = false) {
   let response = null;
   if (step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
     if (!quiet) await markLink(page, url);
-    response = await page.goto(url.href);
+    const started = Date.now();
+    // 終わりの無い Server-Sent Events は読み込みが完了しないので、応答が始まった時点で種類を見る
+    response = await page.goto(url.href, {waitUntil: 'commit'});
+    if ((response.headers()['content-type'] || '').startsWith('text/event-stream')) {
+      const ms = Date.now() - started;
+      await sleep(quiet ? 0 : 1500);
+      const first = await firstResponse(response), request = first.request();
+      return {page: false, status: first.status(), headers: await first.allHeaders(), html: false, ms,
+        body: await page.evaluate(() => document.body?.innerText || '').catch(() => ''),
+        sent: {url: request.url(), headers: await request.allHeaders(), body: null}};
+    }
+    await page.waitForLoadState('load');
   } else if (step.method === 'POST' && form) {
     response = await submitForm(page, url, body || '', quiet);
   }
@@ -167,8 +178,15 @@ async function runStep(page, step, vars, quiet = false) {
   if (!page.url().startsWith(url.origin)) await page.goto(url.origin);
   const result = await page.evaluate(async ([url, method, headers, body]) => {
     const started = performance.now();
-    const r = await fetch(url, {method, headers, body: body || undefined});
-    const text = await r.text();
+    const abort = new AbortController();
+    const r = await fetch(url, {method, headers, body: body || undefined, signal: abort.signal});
+    let text;
+    if ((r.headers.get('content-type') || '').startsWith('text/event-stream')) {
+      // 最初に届いた分だけを読んで閉じる
+      const chunk = await Promise.race([r.body.getReader().read(), new Promise(done => setTimeout(done, 10000, {}))]);
+      text = chunk.value ? new TextDecoder().decode(chunk.value) : '';
+      abort.abort();
+    } else text = await r.text();
     return {status: r.status, body: text, headers: Object.fromEntries(r.headers), ms: performance.now() - started,
       html: (r.headers.get('content-type') || '').includes('html')};
   }, [url.href, step.method, headers, body]);
