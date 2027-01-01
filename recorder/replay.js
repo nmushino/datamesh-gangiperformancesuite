@@ -20,7 +20,8 @@ async function banner(page, title, detail = '') {
       box.id = 'gangi-banner';
       Object.assign(box.style, {position: 'fixed', left: '0', right: '0', bottom: '0', zIndex: '2147483647',
         background: '#16212c', color: '#fff', font: '16px/1.5 sans-serif', padding: '10px 16px',
-        maxHeight: '45vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all'});
+        // 下にあるボタンを押せるように、クリックは通す
+        pointerEvents: 'none', maxHeight: '45vh', overflow: 'hidden', whiteSpace: 'pre-wrap', wordBreak: 'break-all'});
       document.documentElement.append(box);
     }
     box.textContent = detail ? title + '\n' + detail : title;
@@ -244,4 +245,4 @@ async function replay(page, steps, progress, results) {
   progress.done = true;
 }
 
-module.exports = {replay, runStep, judge};
+module.exports = {replay, runStep, judge, banner, mark};

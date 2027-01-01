@@ -49,8 +49,8 @@ async function refresh() {
 /* 開いた元のプレビュー画面に、結果を渡す */
 async function reflect() {
   if (!window.opener || window.opener.closed || !window.opener.showReplayed) return;
-  const {steps} = await call('/replay');
-  if (window.opener.showReplayed(query.get('id'), Number(query.get('row') || 0), steps)) {
+  const {steps, actions} = await call('/replay');
+  if (window.opener.showReplayed(query.get('id'), Number(query.get('row') || 0), steps, actions)) {
     $('state').append('（結果はプレビュー画面に反映しました。1秒後に閉じます）');
     // 最後の画面が見えるように少し待つ。結果を渡せなかった場合は、ここに来ないので閉じない
     setTimeout(() => { stop(); window.close(); }, 1000);

@@ -450,7 +450,7 @@ async function preview(id) {
           ${st.status ? `${statusBadge(st.status, 'HTTP ' + st.status)} <span class="muted">${st.ms} ms</span>` : ''}</summary>
           <pre>${esc(st.method)} ${esc(st.url)}</pre>${block('ヘッダー', headers(st.headers))}${block('送信内容', st.body)}${st.page ? `<div class="muted">画面</div><iframe class="page" sandbox="" data-page="${i}" title="${esc(st.name)} の画面"></iframe>
             <details><summary class="muted">応答のソース</summary><pre>${esc(st.response)}</pre></details>` : block('応答', st.response)}</details>`).join('')}
-        ${r.sent && r.steps.length < s.steps.length ? '<p class="muted">失敗したステップより後は実行していません。</p>' : ''}</section>`;
+        ${r.sent && !r.actions && r.steps.length < s.steps.length ? '<p class="muted">失敗したステップより後は実行していません。</p>' : ''}</section>`;
     view.querySelectorAll('[data-page]').forEach(f => {
       const i = Number(f.dataset.page), st = r.steps[i], shown = filled(st.page, st.url, r.steps.slice(i + 1));
       f.srcdoc = framed(shown || st.page, st.url);
@@ -491,9 +491,9 @@ async function preview(id) {
     <div class="actions" style="margin:0"><a class="button" href="#scenarios">一覧に戻る</a><a class="button" href="#edit/${id}">${icon('edit')}編集</a><button type="button" id="export">書き出し</button></div>
     <div id="pv"></div><dialog id="allDialog" aria-label="上から順に実行した結果"></dialog>`;
   // ポップアップ（画面で実行）から呼ばれる。別のシナリオに移っていたら反映しない
-  window.showReplayed = (scenario, row, steps) => {
+  window.showReplayed = (scenario, row, steps, actions) => {
     if (scenario !== id || !current || !$('pv') || location.hash !== '#preview/' + id) return false;
-    draw({...current, row, sent: true, replayed: true, steps});
+    draw({...current, row, sent: true, replayed: true, actions, steps});
     $('result').scrollIntoView();
     return true;
   };

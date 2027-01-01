@@ -2,9 +2,11 @@ package io.quarkusdroneshop.gangi.infrastructure.web;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import io.quarkusdroneshop.gangi.domain.scenario.Csv;
 import io.quarkusdroneshop.gangi.domain.scenario.Scenario;
+import io.quarkusdroneshop.gangi.domain.scenario.ScreenActions;
 import io.quarkusdroneshop.gangi.infrastructure.external.Recorder;
 import io.quarkusdroneshop.gangi.infrastructure.http.Preview;
 import io.quarkusdroneshop.gangi.infrastructure.http.TargetGuard;
@@ -46,6 +48,17 @@ public class RecordResource {
     /** 記録中の設定。終了時の取り込みに使う。 */
     private volatile StartRequest current;
 
+    /** 直前の再生が、画面の操作の再現かどうか。 */
+    private volatile boolean replayedActions;
+
+    private ScreenActions actions(String id) {
+        try {
+            return store.get("actions", id, ScreenActions.class);
+        } catch (jakarta.ws.rs.NotFoundException e) {
+            return new ScreenActions(List.of());
+        }
+    }
+
     @GET
     public Map<String, Object> status() {
         var result = new LinkedHashMap<String, Object>();
@@ -86,8 +99,18 @@ public class RecordResource {
     public synchronized void replay(ReplayRequest request) {
         var s = store.get("scenarios", request.scenarioId(), Scenario.class);
         var url = guard.checkBase(s.baseUrl()).toString();
-        var vars = Preview.vars(Csv.parse(s.csv()), request.row());
-        recorder.post("/start", Map.of("url", url, "allowedHosts", guard.allowed(), "steps", Preview.replay(s, vars)));
+        var rows = Csv.parse(s.csv());
+        var vars = Preview.vars(rows, request.row());
+        var actions = actions(s.id());
+        // 画面の操作を記録したシナリオは操作を、それ以外は通信を再現する
+        if (actions.items().isEmpty()) {
+            recorder.post("/start",
+                    Map.of("url", url, "allowedHosts", guard.allowed(), "steps", Preview.replay(s, vars)));
+        } else {
+            recorder.post("/start", Map.of("url", url, "allowedHosts", guard.allowed(),
+                    "actions", actions.filled(rows.isEmpty() ? Map.of() : rows.get(0), vars)));
+        }
+        replayedActions = !actions.items().isEmpty();
     }
 
     @GET
@@ -96,7 +119,7 @@ public class RecordResource {
         var result = mapper.readTree(recorder.get("/result").body());
         var steps = new ArrayList<Preview.StepView>();
         result.path("steps").forEach(n -> steps.add(Preview.replayed(n)));
-        return Map.of("done", result.path("done").asBoolean(false), "steps", steps);
+        return Map.of("done", result.path("done").asBoolean(false), "steps", steps, "actions", replayedActions);
     }
 
     @POST
@@ -112,10 +135,16 @@ public class RecordResource {
         var options = current;
         current = null;
         var name = options == null ? "記録したシナリオ" : options.name().strip();
-        return api.importHar(new ScenarioResource.ImportRequest(name, har,
+        var imported = api.importHar(new ScenarioResource.ImportRequest(name, har,
                 options == null || !Boolean.FALSE.equals(options.skipStatic()),
                 options == null || !Boolean.FALSE.equals(options.mask()),
                 options == null || !Boolean.FALSE.equals(options.detectCsrf())));
+        var actions = har.path("log").path("_actions");
+        if (actions.isArray() && !actions.isEmpty()) {
+            store.put("actions", imported.scenario().id(),
+                    new ScreenActions(List.of(mapper.treeToValue(actions, ScreenActions.Action[].class))));
+        }
+        return imported;
     }
 
     @POST

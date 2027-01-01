@@ -54,6 +54,14 @@ scenario and ramp were as above.
 
 A response that never ends (Server-Sent Events) is not waited for. Under load the connection is closed as soon as the response starts; a step that checks the body or extracts a value uses what arrives first.
 
+## Running the preview in a browser screen
+
+A scenario made with "Start recording" also keeps your clicks and input, apart from the traffic, and "Run in a browser screen" repeats
+those actions on the screen. Passwords are not recorded; the value of the CSV column with the same name as the field is used. A field
+where you typed the same value as in the first CSV row gets the value of the selected row. Editing steps does not change the actions,
+and a merged scenario does not keep them. Scenarios imported from HAR or from an export have no actions, so their traffic is replayed.
+Load tests always replay the traffic only.
+
 ## Maximum user limit
 
 By default a test can use up to 2000 users. Change it (1 to 100000) under "Test limits" in Settings. The startup default is

@@ -77,6 +77,7 @@ public class ScenarioResource {
     public void delete(@PathParam("id") String id) {
         store.delete("scenarios", id);
         store.delete("candidates", id);
+        store.delete("actions", id);
     }
 
     @POST

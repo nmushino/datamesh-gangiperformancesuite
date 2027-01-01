@@ -7,6 +7,7 @@ const {spawn} = require('node:child_process');
 const {chromium} = require('playwright');
 const {replay} = require('./replay');
 const {measure} = require('./measure');
+const {record, replayActions, label} = require('./actions');
 
 const HOST = process.env.RECORDER_HOST || '127.0.0.1';
 const PORT = Number(process.env.RECORDER_PORT || 8090);
@@ -22,14 +23,16 @@ let measuring = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const allowed = (host, list) => list.some(a => a.startsWith('*.') ? host.endsWith(a.slice(1)) : host === a);
 
-async function start({url, allowedHosts, steps}) {
+async function start({url, allowedHosts, steps, actions}) {
   const hosts = (allowedHosts || []).map(h => h.trim().toLowerCase());
   if (!/^https?:\/\//.test(url || '') || !allowed(new URL(url).hostname, hosts)) throw new Error('許可されていないURLです');
   fs.rmSync(path.dirname(HAR), {recursive: true, force: true});
   fs.mkdirSync(path.dirname(HAR), {recursive: true, mode: 0o700});
   // steps があれば、記録ではなく画面での再生
   if (steps && !steps.every(step => allowed(new URL(step.url.replace(/\$\{[^}]*}/g, 'x'), step.base).hostname, hosts))) throw new Error('許可されていないURLです');
-  const s = {url, processes: [], progress: steps ? {done: false, steps: steps.map(t => ({name: t.name, state: '待ち'}))} : null, results: []};
+  const names = actions ? actions.map(label) : steps?.map(t => t.name);
+  const s = {url, processes: [], progress: names ? {done: false, steps: names.map(name => ({name, state: '待ち'}))} : null,
+    results: [], actions: []};
   try {
     const xvfb = spawn('Xvfb', [':99', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], {stdio: 'ignore'});
     s.processes.push(xvfb);
@@ -39,7 +42,7 @@ async function start({url, allowedHosts, steps}) {
     s.processes.push(spawn('x11vnc', vncArgs, {stdio: 'ignore'}));
     s.browser = await chromium.launch({headless: false, env: {...process.env, DISPLAY: ':99'},
       args: ['--window-position=0,0', '--window-size=1280,800']});
-    s.context = await s.browser.newContext({viewport: null, locale: 'ja-JP', ...(steps ? {} : {recordHar: {path: HAR, content: 'embed'}})});
+    s.context = await s.browser.newContext({viewport: null, locale: 'ja-JP', ...(names ? {} : {recordHar: {path: HAR, content: 'embed'}})});
     // 許可していないホストへの画面遷移は止める（画面が読み込む部品は通す）
     await s.context.route('**/*', route => {
       const request = route.request();
@@ -47,9 +50,14 @@ async function start({url, allowedHosts, steps}) {
       return route.continue();
     });
     // 記録中の確認ダイアログは、画面に出したままにして利用者が選ぶ（指定が無いと自動で「キャンセル」になる）
-    if (!steps) s.context.on('dialog', () => {});
+    if (!names) {
+      s.context.on('dialog', () => {});
+      await record(s.context, s.actions);
+    }
     const page = await s.context.newPage();
-    if (steps) replay(page, steps, s.progress, s.results).catch(() => { s.progress.done = true; });
+    const failed = () => { s.progress.done = true; };
+    if (actions) replayActions(page, url, actions, s.progress, s.results).catch(failed);
+    else if (steps) replay(page, steps, s.progress, s.results).catch(failed);
     else page.goto(url).catch(() => {});
     s.timer = setTimeout(() => finish(false).catch(() => {}), MAX_MILLIS);
     session = s;
@@ -78,7 +86,12 @@ async function finish(keep) {
   let har = null;
   try {
     await s.context.close();
-    if (keep) har = fs.readFileSync(HAR, 'utf8');
+    if (keep) {
+      // 画面の操作は、HAR の独自の項目に入れて返す
+      const saved = JSON.parse(fs.readFileSync(HAR, 'utf8'));
+      saved.log._actions = s.actions;
+      har = JSON.stringify(saved);
+    }
   } finally {
     await dispose(s);
     fs.rmSync(path.dirname(HAR), {recursive: true, force: true});

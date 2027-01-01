@@ -101,7 +101,8 @@ public class Schedules {
     /** 初期化。クラスタと AI の接続先（設定）は残す。定期実行は、消すシナリオとレポートが元なので一緒に消す。 */
     public synchronized void reset() {
         // ロックの順は tick と同じ（定期実行 → テスト実行）
-        runs.whileIdle(() -> List.of(KIND, "hosts", "scenarios", "candidates", "targets", "disks", "products",
+        runs.whileIdle(() -> List.of(KIND, "hosts", "scenarios", "candidates", "actions",
+                "targets", "disks", "products",
                 "reports", "aireviews").forEach(store::clear));
     }
 
