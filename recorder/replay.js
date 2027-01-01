@@ -150,7 +150,9 @@ async function runStep(page, step, vars, quiet = false) {
   }
   page.seen.clear();
   let response = null;
-  if (step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
+  // Server-Sent Events には画面が無い。URL は開かずに、直前の画面を表示したままページ内から受け取る
+  const events = Object.entries(headers).some(([k, v]) => k.toLowerCase() === 'accept' && v.includes('text/event-stream'));
+  if (!events && step.method === 'GET' && Object.keys(headers).every(k => /^(accept|accept-language|referer|user-agent)$/i.test(k))) {
     if (!quiet) await markLink(page, url);
     const started = Date.now();
     // 終わりの無い Server-Sent Events は読み込みが完了しないので、応答が始まった時点で種類を見る
@@ -176,20 +178,27 @@ async function runStep(page, step, vars, quiet = false) {
   }
   // 画面に対応する操作が無い通信は、ページ内から送って内容を表示する
   if (!page.url().startsWith(url.origin)) await page.goto(url.origin);
-  const result = await page.evaluate(async ([url, method, headers, body]) => {
+  const result = await page.evaluate(async ([url, method, headers, body, listen]) => {
     const started = performance.now();
     const abort = new AbortController();
     const r = await fetch(url, {method, headers, body: body || undefined, signal: abort.signal});
-    let text;
-    if ((r.headers.get('content-type') || '').startsWith('text/event-stream')) {
-      // 最初に届いた分だけを読んで閉じる
-      const chunk = await Promise.race([r.body.getReader().read(), new Promise(done => setTimeout(done, 10000, {}))]);
-      text = chunk.value ? new TextDecoder().decode(chunk.value) : '';
+    const answered = performance.now() - started;
+    let text = '';
+    const stream = (r.headers.get('content-type') || '').startsWith('text/event-stream');
+    if (stream) {
+      // listen の間に届いた分を読んで閉じる (0 なら最初に届いた分だけ)
+      const reader = r.body.getReader(), decoder = new TextDecoder(), until = Date.now() + (listen || 10000);
+      while (Date.now() < until) {
+        const chunk = await Promise.race([reader.read(), new Promise(done => setTimeout(done, until - Date.now(), {}))]);
+        if (!chunk.value) break;
+        text += decoder.decode(chunk.value, {stream: true});
+        if (!listen) break;
+      }
       abort.abort();
     } else text = await r.text();
-    return {status: r.status, body: text, headers: Object.fromEntries(r.headers), ms: performance.now() - started,
+    return {status: r.status, body: text, headers: Object.fromEntries(r.headers), ms: stream ? answered : performance.now() - started,
       html: (r.headers.get('content-type') || '').includes('html')};
-  }, [url.href, step.method, headers, body]);
+  }, [url.href, step.method, headers, body, quiet ? 0 : 3000]);
   if (!quiet) await banner(page, `${step.method} ${url.pathname} → HTTP ${result.status}`, result.body.slice(0, 600));
   return {...result, sent: {url: url.href, headers, body}};
 }
